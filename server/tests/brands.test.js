@@ -164,4 +164,27 @@ describe('Stage 4: /api/v1/brands', () => {
     expect(fetched.status).toBe(200);
     expect(fetched.body).toEqual({ data: created.body.data });
   });
+
+  it('only one of two simultaneous POSTs with the same name succeeds', async () => {
+    const [firstRes, secondRes] = await Promise.all([
+      request(app).post('/api/v1/brands').send({ name: 'Vistaline' }),
+      request(app).post('/api/v1/brands').send({ name: 'Vistaline' }),
+    ]);
+
+    const statuses = [firstRes.status, secondRes.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 409]);
+
+    const listRes = await request(app).get('/api/v1/brands');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data).toHaveLength(1);
+  });
+
+  it('returns 404 when patching an unknown brand id', async () => {
+    const res = await request(app)
+      .patch('/api/v1/brands/550e8400-e29b-41d4-a716-446655440000')
+      .send({ active: false });
+
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+  });
 });
