@@ -1,0 +1,201 @@
+# Developer Log
+
+## 2026-11-12 — Stage 1: Project setup
+
+Files created:
+- server/package.json
+- server/.env.example
+- server/.gitignore
+- server/.eslintrc.cjs
+- server/prettier.config.js
+- server/README.md
+
+Files changed:
+- None
+
+What it does:
+- Sets up the backend project structure for the Bookshop POS server.
+- Adds the required scripts for development, testing, linting, and formatting.
+- Prepares environment handling and ignores local runtime files.
+- Documents how to install and run the backend.
+
+How to test it:
+- Open a terminal in the project root.
+- Run `cd server`
+- Run `npm install`
+- Run `cp .env.example .env`
+- Run `npm run lint`
+- Run `npm run dev`
+
+Assumptions:
+- Node.js LTS is installed on the machine.
+- The backend is being developed within the Bookshop-POS repository.
+- The project will be extended in later stages with the Express app, data store, and domain routes.
+
+## 2026-11-12 — ESLint 9 flat config migration
+
+Files created:
+- server/eslint.config.js
+
+Files changed:
+- server/package.json
+
+Files removed:
+- server/.eslintrc.cjs
+
+What it does:
+- Migrates the project from ESLint 8 classic config to ESLint 9 flat config.
+- Uses the recommended JavaScript rules from `@eslint/js`.
+- Adds Node and ES2022 globals via `globals`.
+- Prevents Prettier and ESLint from fighting by enabling `eslint-config-prettier`.
+
+How to test it:
+- Run `cd server`
+- Run `npm install`
+- Run `npm run lint`
+
+Assumptions:
+- The backend remains in a JavaScript ES module project.
+- The repository does not yet have source files that require rules beyond the default recommended set.
+
+## 2026-11-12 — Package and lint adjustments
+
+Files created:
+- None
+
+Files changed:
+- server/package.json
+- server/eslint.config.js
+
+Files removed:
+- None
+
+What it does:
+- Updates the start script to use `--env-file-if-exists=.env`, while keeping the dev script unchanged.
+- Adds the Node engine requirement matching the installed environment.
+- Adds a format check script for Prettier validation.
+- Ignores coverage output folder from ESLint checks.
+- Keeps the package configuration aligned with the current local runtime.
+
+How to test it:
+- Run `cd server`
+- Run `node -p "process.version"`
+- Run `npm outdated`
+- Run `npm run lint`
+- Run `npm run format:check`
+
+Assumptions:
+- The project is intended to run on the Node version currently installed in this environment.
+- Dependencies are intentionally left unchanged until the team decides whether to upgrade them.
+
+## 2026-11-12 — Dependency upgrade and lint verification
+
+Files created:
+- None
+
+Files changed:
+- server/package.json
+- server/eslint.config.js
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Updates the package engine requirement to the requested minimum of Node 22.13.0.
+- Upgrades the targeted dependencies to their latest versions, while keeping pino on 9 and pino-http on 10.
+- Keeps ESLint and Prettier working together through the flat config plus `eslint-config-prettier`.
+- Prepares the project for verification with formatting and lint checks.
+
+How to test it:
+- Run `cd server`
+- Run `npm install`
+- Run `npm run format`
+- Run `npm run lint`
+- Run `npm run format:check`
+
+Assumptions:
+- The local environment is using Node 22.x, which satisfies the project engine range.
+- The package manager may print engine warnings for `write-file-atomic` if the runtime falls below its stricter minimum.
+
+
+## 2026-11-19 — Stage 2: App core
+
+Files created:
+- server/src/errors/AppError.js
+- server/src/utils/logger.js
+- server/src/middleware/validate.js
+- server/src/middleware/notFound.js
+- server/src/middleware/errorHandler.js
+- server/src/controllers/health.controller.js
+- server/src/routes/health.routes.js
+- server/src/routes/index.js
+- server/src/app.js
+- server/src/server.js
+- server/tests/app.test.js
+
+Files changed:
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Builds the Express 5 application factory (`createApp`) with `helmet`, `cors`, `pino-http` logging, JSON body parsing, a `/api/v1` router, a 404 handler, and one central error handler.
+- Adds the `GET /api/v1/health` endpoint following the `routes -> controllers` convention and `{ "data": ... }` response envelope.
+- Adds `src/server.js` to validate `PORT` from the environment (defaulting to `3000`) and start listening.
+- Adds the `AppError` class (`status`, `code`, `message`) and a Zod 4 validation middleware (`validate`) that reads `result.error.issues` and returns a 400 in `{ "error": { "code", "message" } }` format.
+- Adds automated Vitest + Supertest checks covering health, 404s, malformed JSON, Zod 4 validation, and central error handling.
+
+How to test it:
+- Run `cd server`
+- Run `npm test`
+- Run `npm run lint`
+- Run `npm run format:check`
+- Start the server with `npm start` (or `cp .env.example .env && npm run dev`)
+- Check health with `curl http://localhost:3000/api/v1/health`
+- Check 404 handling with `curl http://localhost:3000/api/v1/unknown`
+
+Assumptions:
+- `docs/db schema` is the active data model reference (no separate `docs/data-model.md` exists yet).
+- Domain layers (`services/`, `repositories/`, `schemas/`, and the JSON data store) will be added in later stages.
+
+
+## 2026-11-30 — Stage 3: JSON data store and Part A fixes
+
+Files created:
+- server/src/store/jsonStore.js
+- server/src/store/index.js
+- server/src/utils/id.js
+- server/tests/store.test.js
+
+Files changed:
+- server/src/middleware/validate.js
+- server/tests/app.test.js
+- server/.env.example
+- server/src/server.js
+- server/README.md (formatted with Prettier)
+- docs/dev-log/jude.md
+
+Files renamed:
+- docs/db schema -> docs/data-model.md
+
+What it does:
+- Keeps validated request data in one consistent place (`req.validated.body`, `req.validated.query`, `req.validated.params`) instead of also writing back to `req.body`, so controllers never have to guess where validated input lives.
+- Formats `server/README.md` so `npm run format:check` passes across the whole `server/` folder, and renames `docs/db schema` to `docs/data-model.md` with `git mv`.
+- Adds a single-file JSON data store (`src/store/`) backed by `DATA_FILE` (default `data/db.json`, auto-creating `data/` which remains git-ignored). It holds all 17 collections plus `counters: { bill_no: 0 }`, fills in missing collections from older files, and fails loudly without overwriting if the file is corrupted.
+- Serves `read(collectionName)` from memory as a deep copy (`structuredClone`) so callers cannot accidentally mutate live state, and throws on unknown collection names.
+- Runs all writes through `transaction(fn)` using `async-mutex` (one write at a time) and `write-file-atomic` (safe temp-file-then-rename writes). Changes happen on a deep-copied draft and only replace in-memory state after the disk write succeeds, so thrown errors or failed writes leave both memory and disk untouched.
+- Adds `src/utils/id.js` (`generateId()` using `crypto.randomUUID()`) for server-side UUIDs.
+- Updates `src/server.js` to run `await store.init()` before listening and handle `SIGTERM`/`SIGINT` gracefully by closing the HTTP server and waiting for any running transaction to finish before exiting.
+
+How to test it:
+- Run `cd server`
+- Run `npm test`
+- Run `npm run lint`
+- Run `npm run format:check`
+- Start the server with `npm start` (or `npm run dev` with `.env`) and confirm `data/db.json` is created automatically, then press `Ctrl+C` to observe graceful shutdown.
+
+Assumptions:
+- Money values remain integer pesewas and IDs are server-generated UUIDs.
+- Repositories and domain services in later stages will read via `store.read(...)` and make multi-collection updates inside a single `store.transaction(...)`.
