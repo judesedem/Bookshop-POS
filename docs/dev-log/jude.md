@@ -276,3 +276,45 @@ How to test it:
 Assumptions:
 - `server/.husky/pre-commit` is committed with executable permissions (`chmod +x`), while Husky's generated `server/.husky/_/` folder remains git-ignored.
 - Teammates will add future resource seeders by copying `scripts/seed/brands.seed.js` and registering them in `SEEDERS` inside `scripts/seed/index.js`.
+
+
+## 2026-11-30 — Stage 6: Latest-cost data model update and shared AI guide
+
+Files created:
+- server/AI_GUIDE.md
+
+Files changed:
+- docs/data-model.md
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Updates `docs/data-model.md` from average cost (v3) to latest cost (v4): renames `product.average_cost` to `product.latest_cost`, removes the average-cost blending formula, documents that deliveries replace `latest_cost` and sales copy `latest_cost` into `sale_item.unit_cost`, updates stock value to `quantity × latest_cost`, adds a note that sale profit is approximate when supplier prices change, and keeps the supplier debt rule unchanged.
+- Adds `server/AI_GUIDE.md` (under 200 lines) as the shared playbook for junior teammates and AI assistants, grounded directly in `src/`, `tests/`, `scripts/seed/`, and the `brands` template slice.
+
+How to test it:
+- Review `git diff docs/data-model.md` and confirm no references to average cost remain.
+- Read `server/AI_GUIDE.md` and verify all 11 sections match the real codebase.
+- Run `cd server && npm run format:check` and confirm it passes.
+
+Assumptions:
+- No runtime code or packages were changed in this stage.
+- Future implementation of deliveries, sales, and stock value calculations will follow the v4 latest-cost rules in `docs/data-model.md`.
+
+
+## 2026-11-30 — Stage 6 follow-up: Refine server/AI_GUIDE.md
+
+Files created:
+- None
+
+Files changed:
+- server/AI_GUIDE.md
+- docs/dev-log/jude.md
+
+What it does:
+- Clarifies `server/AI_GUIDE.md` with UTC ISO date format, in-transaction foreign-key reference checks (`400 VALIDATION_ERROR`), step 9 for resource seed scripts, tighter lane rules (allowing the one line in `scripts/seed/index.js`, protecting `docs/data-model.md`, and forbidding unsolicited refactoring), a dedicated Git Workflow section, and a final `npm run format` + `npm run format:check` step in Definition of Done.
+
+How to test it:
+- Run `cd server && npm run format && npm run format:check` and confirm `server/AI_GUIDE.md` stays under 200 lines.
