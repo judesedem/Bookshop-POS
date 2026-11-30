@@ -199,3 +199,41 @@ How to test it:
 Assumptions:
 - Money values remain integer pesewas and IDs are server-generated UUIDs.
 - Repositories and domain services in later stages will read via `store.read(...)` and make multi-collection updates inside a single `store.transaction(...)`.
+
+
+## 2026-11-30 — Stage 4: Brands template feature
+
+Files created:
+- server/src/schemas/brand.schema.js
+- server/src/repositories/brand.repository.js
+- server/src/services/brand.service.js
+- server/src/controllers/brand.controller.js
+- server/src/routes/brand.routes.js
+- server/tests/brands.test.js
+
+Files changed:
+- server/src/app.js
+- server/src/routes/index.js
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Implements the full layered `/api/v1/brands` feature (`POST /brands`, `GET /brands`, `GET /brands/:id`, `PATCH /brands/:id`) as the copyable template for every future resource.
+- Uses `docs/data-model.md` fields (`brand_id`, `name`, `active`) with Zod 4 validation (`z.strictObject`, `z.uuid`, `error`, `?active=true|false` boolean transform) and no DELETE endpoint.
+- Keeps data access (`brand.repository.js`), business rules (`brand.service.js`), and HTTP handling (`brand.controller.js`) cleanly separated, with case-insensitive uniqueness checks running inside `store.transaction()`.
+- Adds a step-by-step "How to copy this template for a new resource" guide at the top of `src/services/brand.service.js`.
+- Updates `createApp({ store })` and `createApiRouter({ store })` to accept an optional store instance so Supertest suites can use isolated temporary data files.
+- Adds Supertest integration tests in `tests/brands.test.js` covering create, validation errors, case-insensitive 409 conflicts, list/filter, get by ID, 404s, patch name/active/conflicts/empty body, and disk persistence across store reloads.
+
+How to test it:
+- Run `cd server`
+- Run `npm test`
+- Run `npm run lint`
+- Run `npm run format:check`
+- Start the server with `npm start` and exercise `/api/v1/brands` with `curl`.
+
+Assumptions:
+- Brands are never deleted; setting `active: false` via `PATCH` hides a brand instead.
+- Teammates will copy this exact 5-file + test pattern for `levels`, `suppliers`, `customers`, and other resources.
