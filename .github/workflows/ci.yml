@@ -1,0 +1,56 @@
+# Purpose: Run automated backend checks (lint, format, tests, security audit) on PRs and pushes.
+# Runs on both our minimum supported Node version (22.13.0) and the current Node LTS release.
+
+name: Server CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - dev
+
+jobs:
+  server-checks:
+    # Clear job name so it can be selected as a required status check in GitHub branch protection.
+    name: Server CI (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        # Why: The backend package.json and scripts live inside server/, not at the repo root.
+        working-directory: server
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22.13.0', 'lts/*']
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+          # Why: Point the npm cache at server/package-lock.json because there is no root lockfile.
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint code
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Run tests
+        run: npm test
+
+      - name: Audit runtime dependencies
+        # Why: --omit=dev checks only packages shipped to production and fails only on high/critical issues.
+        run: npm audit --omit=dev --audit-level=high
+

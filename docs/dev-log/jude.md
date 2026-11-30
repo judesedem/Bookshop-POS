@@ -1,0 +1,320 @@
+# Developer Log
+
+## 2026-11-12 — Stage 1: Project setup
+
+Files created:
+- server/package.json
+- server/.env.example
+- server/.gitignore
+- server/.eslintrc.cjs
+- server/prettier.config.js
+- server/README.md
+
+Files changed:
+- None
+
+What it does:
+- Sets up the backend project structure for the Bookshop POS server.
+- Adds the required scripts for development, testing, linting, and formatting.
+- Prepares environment handling and ignores local runtime files.
+- Documents how to install and run the backend.
+
+How to test it:
+- Open a terminal in the project root.
+- Run `cd server`
+- Run `npm install`
+- Run `cp .env.example .env`
+- Run `npm run lint`
+- Run `npm run dev`
+
+Assumptions:
+- Node.js LTS is installed on the machine.
+- The backend is being developed within the Bookshop-POS repository.
+- The project will be extended in later stages with the Express app, data store, and domain routes.
+
+## 2026-11-12 — ESLint 9 flat config migration
+
+Files created:
+- server/eslint.config.js
+
+Files changed:
+- server/package.json
+
+Files removed:
+- server/.eslintrc.cjs
+
+What it does:
+- Migrates the project from ESLint 8 classic config to ESLint 9 flat config.
+- Uses the recommended JavaScript rules from `@eslint/js`.
+- Adds Node and ES2022 globals via `globals`.
+- Prevents Prettier and ESLint from fighting by enabling `eslint-config-prettier`.
+
+How to test it:
+- Run `cd server`
+- Run `npm install`
+- Run `npm run lint`
+
+Assumptions:
+- The backend remains in a JavaScript ES module project.
+- The repository does not yet have source files that require rules beyond the default recommended set.
+
+## 2026-11-12 — Package and lint adjustments
+
+Files created:
+- None
+
+Files changed:
+- server/package.json
+- server/eslint.config.js
+
+Files removed:
+- None
+
+What it does:
+- Updates the start script to use `--env-file-if-exists=.env`, while keeping the dev script unchanged.
+- Adds the Node engine requirement matching the installed environment.
+- Adds a format check script for Prettier validation.
+- Ignores coverage output folder from ESLint checks.
+- Keeps the package configuration aligned with the current local runtime.
+
+How to test it:
+- Run `cd server`
+- Run `node -p "process.version"`
+- Run `npm outdated`
+- Run `npm run lint`
+- Run `npm run format:check`
+
+Assumptions:
+- The project is intended to run on the Node version currently installed in this environment.
+- Dependencies are intentionally left unchanged until the team decides whether to upgrade them.
+
+## 2026-11-12 — Dependency upgrade and lint verification
+
+Files created:
+- None
+
+Files changed:
+- server/package.json
+- server/eslint.config.js
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Updates the package engine requirement to the requested minimum of Node 22.13.0.
+- Upgrades the targeted dependencies to their latest versions, while keeping pino on 9 and pino-http on 10.
+- Keeps ESLint and Prettier working together through the flat config plus `eslint-config-prettier`.
+- Prepares the project for verification with formatting and lint checks.
+
+How to test it:
+- Run `cd server`
+- Run `npm install`
+- Run `npm run format`
+- Run `npm run lint`
+- Run `npm run format:check`
+
+Assumptions:
+- The local environment is using Node 22.x, which satisfies the project engine range.
+- The package manager may print engine warnings for `write-file-atomic` if the runtime falls below its stricter minimum.
+
+
+## 2026-11-19 — Stage 2: App core
+
+Files created:
+- server/src/errors/AppError.js
+- server/src/utils/logger.js
+- server/src/middleware/validate.js
+- server/src/middleware/notFound.js
+- server/src/middleware/errorHandler.js
+- server/src/controllers/health.controller.js
+- server/src/routes/health.routes.js
+- server/src/routes/index.js
+- server/src/app.js
+- server/src/server.js
+- server/tests/app.test.js
+
+Files changed:
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Builds the Express 5 application factory (`createApp`) with `helmet`, `cors`, `pino-http` logging, JSON body parsing, a `/api/v1` router, a 404 handler, and one central error handler.
+- Adds the `GET /api/v1/health` endpoint following the `routes -> controllers` convention and `{ "data": ... }` response envelope.
+- Adds `src/server.js` to validate `PORT` from the environment (defaulting to `3000`) and start listening.
+- Adds the `AppError` class (`status`, `code`, `message`) and a Zod 4 validation middleware (`validate`) that reads `result.error.issues` and returns a 400 in `{ "error": { "code", "message" } }` format.
+- Adds automated Vitest + Supertest checks covering health, 404s, malformed JSON, Zod 4 validation, and central error handling.
+
+How to test it:
+- Run `cd server`
+- Run `npm test`
+- Run `npm run lint`
+- Run `npm run format:check`
+- Start the server with `npm start` (or `cp .env.example .env && npm run dev`)
+- Check health with `curl http://localhost:3000/api/v1/health`
+- Check 404 handling with `curl http://localhost:3000/api/v1/unknown`
+
+Assumptions:
+- `docs/db schema` is the active data model reference (no separate `docs/data-model.md` exists yet).
+- Domain layers (`services/`, `repositories/`, `schemas/`, and the JSON data store) will be added in later stages.
+
+
+## 2026-11-30 — Stage 3: JSON data store and Part A fixes
+
+Files created:
+- server/src/store/jsonStore.js
+- server/src/store/index.js
+- server/src/utils/id.js
+- server/tests/store.test.js
+
+Files changed:
+- server/src/middleware/validate.js
+- server/tests/app.test.js
+- server/.env.example
+- server/src/server.js
+- server/README.md (formatted with Prettier)
+- docs/dev-log/jude.md
+
+Files renamed:
+- docs/db schema -> docs/data-model.md
+
+What it does:
+- Keeps validated request data in one consistent place (`req.validated.body`, `req.validated.query`, `req.validated.params`) instead of also writing back to `req.body`, so controllers never have to guess where validated input lives.
+- Formats `server/README.md` so `npm run format:check` passes across the whole `server/` folder, and renames `docs/db schema` to `docs/data-model.md` with `git mv`.
+- Adds a single-file JSON data store (`src/store/`) backed by `DATA_FILE` (default `data/db.json`, auto-creating `data/` which remains git-ignored). It holds all 17 collections plus `counters: { bill_no: 0 }`, fills in missing collections from older files, and fails loudly without overwriting if the file is corrupted.
+- Serves `read(collectionName)` from memory as a deep copy (`structuredClone`) so callers cannot accidentally mutate live state, and throws on unknown collection names.
+- Runs all writes through `transaction(fn)` using `async-mutex` (one write at a time) and `write-file-atomic` (safe temp-file-then-rename writes). Changes happen on a deep-copied draft and only replace in-memory state after the disk write succeeds, so thrown errors or failed writes leave both memory and disk untouched.
+- Adds `src/utils/id.js` (`generateId()` using `crypto.randomUUID()`) for server-side UUIDs.
+- Updates `src/server.js` to run `await store.init()` before listening and handle `SIGTERM`/`SIGINT` gracefully by closing the HTTP server and waiting for any running transaction to finish before exiting.
+
+How to test it:
+- Run `cd server`
+- Run `npm test`
+- Run `npm run lint`
+- Run `npm run format:check`
+- Start the server with `npm start` (or `npm run dev` with `.env`) and confirm `data/db.json` is created automatically, then press `Ctrl+C` to observe graceful shutdown.
+
+Assumptions:
+- Money values remain integer pesewas and IDs are server-generated UUIDs.
+- Repositories and domain services in later stages will read via `store.read(...)` and make multi-collection updates inside a single `store.transaction(...)`.
+
+
+## 2026-11-30 — Stage 4: Brands template feature
+
+Files created:
+- server/src/schemas/brand.schema.js
+- server/src/repositories/brand.repository.js
+- server/src/services/brand.service.js
+- server/src/controllers/brand.controller.js
+- server/src/routes/brand.routes.js
+- server/tests/brands.test.js
+
+Files changed:
+- server/src/app.js
+- server/src/routes/index.js
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Implements the full layered `/api/v1/brands` feature (`POST /brands`, `GET /brands`, `GET /brands/:id`, `PATCH /brands/:id`) as the copyable template for every future resource.
+- Uses `docs/data-model.md` fields (`brand_id`, `name`, `active`) with Zod 4 validation (`z.strictObject`, `z.uuid`, `error`, `?active=true|false` boolean transform) and no DELETE endpoint.
+- Keeps data access (`brand.repository.js`), business rules (`brand.service.js`), and HTTP handling (`brand.controller.js`) cleanly separated, with case-insensitive uniqueness checks running inside `store.transaction()`.
+- Adds a step-by-step "How to copy this template for a new resource" guide at the top of `src/services/brand.service.js`.
+- Updates `createApp({ store })` and `createApiRouter({ store })` to accept an optional store instance so Supertest suites can use isolated temporary data files.
+- Adds Supertest integration tests in `tests/brands.test.js` covering create, validation errors, case-insensitive 409 conflicts, list/filter, get by ID, 404s, patch name/active/conflicts/empty body, and disk persistence across store reloads.
+
+How to test it:
+- Run `cd server`
+- Run `npm test`
+- Run `npm run lint`
+- Run `npm run format:check`
+- Start the server with `npm start` and exercise `/api/v1/brands` with `curl`.
+
+Assumptions:
+- Brands are never deleted; setting `active: false` via `PATCH` hides a brand instead.
+- Teammates will copy this exact 5-file + test pattern for `levels`, `suppliers`, `customers`, and other resources.
+
+
+## 2026-11-30 — Stage 5: Automation and shared helpers
+
+Files created:
+- server/tests/helpers/testApp.js
+- server/.husky/pre-commit
+- .github/workflows/ci.yml
+- server/scripts/seed/brands.seed.js
+- server/scripts/seed/index.js
+
+Files changed:
+- server/tests/brands.test.js
+- server/package.json
+- server/package-lock.json
+- server/README.md
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Adds a shared `createTestApp()` helper in `server/tests/helpers/testApp.js` so every resource test suite gets an isolated temp-file store and Express app in one line, and refactors `server/tests/brands.test.js` to use it.
+- Adds Husky (`^9.1.7`) and `lint-staged` (`^17.6.3`) as dev dependencies with `server/.husky/pre-commit` so every `git commit` from the repo root automatically runs Prettier (`--write`) and ESLint (`--fix`) on staged files in `server/`. The `prepare` script (`cd .. && husky server/.husky || true`) installs the hook automatically when teammates run `cd server && npm install` after cloning, and exits cleanly without failing when `.git` is absent (such as in CI or non-git builds).
+- Adds `.github/workflows/ci.yml` at the repository root to run `npm ci`, `npm run lint`, `npm run format:check`, `npm test`, and `npm audit --omit=dev --audit-level=high` inside `server/` on PRs and pushes to `main` and `dev`, across Node 22.13.0 and current LTS.
+- Adds modular sample data seeding via `npm run seed` (`scripts/seed/index.js` + `scripts/seed/brands.seed.js`) using the real brand service, refusing when the data file already has data unless `--force` is passed.
+- Updates `server/README.md` with the Scripts list, `DATA_FILE` env var, and pre-commit hook explanation.
+
+How to test it:
+- Run `cd server`
+- Run `npm test`
+- Run `npm run lint`
+- Run `npm run format:check`
+- Run `npm run seed` once (adds sample brands), then run `npm run seed` a second time (refuses because data already exists).
+- After cloning the repo, a teammate runs `cd server && npm install`, which triggers the `prepare` script and sets Git's `core.hooksPath` to `server/.husky/_` automatically.
+
+Assumptions:
+- `server/.husky/pre-commit` is committed with executable permissions (`chmod +x`), while Husky's generated `server/.husky/_/` folder remains git-ignored.
+- Teammates will add future resource seeders by copying `scripts/seed/brands.seed.js` and registering them in `SEEDERS` inside `scripts/seed/index.js`.
+
+
+## 2026-11-30 — Stage 6: Latest-cost data model update and shared AI guide
+
+Files created:
+- server/AI_GUIDE.md
+
+Files changed:
+- docs/data-model.md
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Updates `docs/data-model.md` from average cost (v3) to latest cost (v4): renames `product.average_cost` to `product.latest_cost`, removes the average-cost blending formula, documents that deliveries replace `latest_cost` and sales copy `latest_cost` into `sale_item.unit_cost`, updates stock value to `quantity × latest_cost`, adds a note that sale profit is approximate when supplier prices change, and keeps the supplier debt rule unchanged.
+- Adds `server/AI_GUIDE.md` (under 200 lines) as the shared playbook for junior teammates and AI assistants, grounded directly in `src/`, `tests/`, `scripts/seed/`, and the `brands` template slice.
+
+How to test it:
+- Review `git diff docs/data-model.md` and confirm no references to average cost remain.
+- Read `server/AI_GUIDE.md` and verify all 11 sections match the real codebase.
+- Run `cd server && npm run format:check` and confirm it passes.
+
+Assumptions:
+- No runtime code or packages were changed in this stage.
+- Future implementation of deliveries, sales, and stock value calculations will follow the v4 latest-cost rules in `docs/data-model.md`.
+
+
+## 2026-11-30 — Stage 6 follow-up: Refine server/AI_GUIDE.md
+
+Files created:
+- None
+
+Files changed:
+- server/AI_GUIDE.md
+- docs/dev-log/jude.md
+
+What it does:
+- Clarifies `server/AI_GUIDE.md` with UTC ISO date format, in-transaction foreign-key reference checks (`400 VALIDATION_ERROR`), step 9 for resource seed scripts, tighter lane rules (allowing the one line in `scripts/seed/index.js`, protecting `docs/data-model.md`, and forbidding unsolicited refactoring), a dedicated Git Workflow section, and a final `npm run format` + `npm run format:check` step in Definition of Done.
+
+How to test it:
+- Run `cd server && npm run format && npm run format:check` and confirm `server/AI_GUIDE.md` stays under 200 lines.

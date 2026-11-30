@@ -67,3 +67,9 @@ npm start
 2. Commit small, clear changes.
 3. Open a pull request into `dev` and ask for a review.
 4. Never push directly to `main`.
+
+## Zod version
+This project uses Zod 4. Do not write Zod 3 code.
+- Custom error messages use `error`, not `message`, `invalid_type_error` or `required_error`.
+- Read validation errors from `result.error.issues`. `.errors` no longer exists, and `.format()` and `.flatten()` are deprecated.
+- Use `z.email()` and `z.uuid()`, not `z.string().email()`. Use `z.strictObject()`, not `.strict()`.

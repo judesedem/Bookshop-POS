@@ -1,0 +1,4 @@
+# Purpose: Ignore local runtime files and dependencies so development stays clean.
+node_modules/
+.env
+data/

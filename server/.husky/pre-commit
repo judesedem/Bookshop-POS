@@ -1,0 +1,4 @@
+# Why: Git runs hooks from the repository root, while package.json and node_modules live in server/.
+cd server
+npx --no-install lint-staged
+

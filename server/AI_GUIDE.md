@@ -1,0 +1,130 @@
+<!--
+Purpose: Shared guide for teammates and AI assistants working on the Bookshop POS backend.
+Read this entire file before writing or editing any code in server/.
+-->
+
+# Bookshop POS Server — AI & Team Guide
+
+## 1. Read This First
+
+- You are helping a junior developer build part of a school capstone project. Keep code simple, readable, and consistent with what already exists.
+- Before writing any code, read this whole file, `docs/data-model.md`, and the complete **brands** template slice:
+  - `src/schemas/brand.schema.js`
+  - `src/repositories/brand.repository.js`
+  - `src/services/brand.service.js`
+  - `src/controllers/brand.controller.js`
+  - `src/routes/brand.routes.js`
+  - `tests/brands.test.js`
+
+## 2. Project Structure & Layer Order
+
+Requests flow strictly in one direction:
+
+`routes -> controllers -> services -> repositories -> store`
+
+- `src/errors/` — `AppError(status, code, message)` for expected HTTP errors.
+- `src/utils/` — Shared helpers: `generateId()` (`id.js`) and `logger` (`logger.js`).
+- `src/middleware/` — `validate()` (Zod 4), `notFound`, and central `errorHandler`.
+- `src/schemas/` — Zod 4 schemas for body, query, and route params.
+- `src/repositories/` — Data access only (`store.read` and `draft` mutations). No business rules, no `AppError`.
+- `src/services/` — Business rules, transactions, uniqueness checks, `generateId()`, and `AppError`.
+- `src/controllers/` — Thin HTTP handlers: read `req.validated.*`, call the service, send `{ data }`.
+- `src/routes/` — Express routers attaching `validate()` middleware; `index.js` mounts all `/api/v1` routers.
+- `src/store/` — Single-file JSON store (`init`, `read`, `transaction`, `waitForIdle`).
+- `tests/` — Vitest + Supertest tests (`tests/helpers/testApp.js` provides `createTestApp()`).
+- `scripts/seed/` — Modular sample data scripts run by `npm run seed`.
+
+## 3. API Conventions
+
+- Base path: `/api/v1` (example: `/api/v1/brands`).
+- JSON field names: `snake_case` matching `docs/data-model.md` (do not invent fields).
+- Primary keys: `<table>_id` (for example `brand_id`, `supplier_id`).
+- Success response: `{ "data": ... }` (`200` for GET/PATCH, `201` for POST).
+- Error response: `{ "error": { "code": "...", "message": "..." } }` via `AppError` and `errorHandler`.
+- Allowed status codes: `200`, `201`, `400`, `404`, `409`, `500`.
+- Use `PATCH /:id` for partial updates. **No `DELETE` routes** — deactivate records with `active: false`.
+- Dates are ISO strings in UTC.
+
+## 4. Store Rules (Most Important)
+
+- Every check-and-write (like checking duplicate names before saving) MUST happen **inside** `store.transaction((draft) => { ... })` using `draft`.
+- Also check that referenced records exist (for example a `brand_id`, `level_id` or `supplier_id`) inside the same transaction, using the `draft`. Return `400 VALIDATION_ERROR` if the reference does not exist.
+- **Never** read with `store.read()` and then write in a separate step (two requests could race).
+- **Never** call `store.transaction()` inside another `store.transaction()` — `async-mutex` is not re-entrant and will deadlock.
+- Return only plain JSON data from transactions (no class instances, functions, or `undefined` fields).
+- Money is always **integer pesewas** (GH₵12.50 = `1250`), never floats.
+- IDs are always created on the server with `generateId()` from `src/utils/id.js`.
+
+## 5. Copy the Template (New Resource Steps)
+
+Follow these exact steps (also listed at the top of `src/services/brand.service.js`):
+
+1. Check `docs/data-model.md` for the exact collection name and `snake_case` columns.
+2. Create `src/schemas/<resource>.schema.js` with Zod 4 schemas.
+3. Create `src/repositories/<resource>.repository.js` with data access only.
+4. Create `src/services/<resource>.service.js` with business rules inside `store.transaction()`.
+5. Create `src/controllers/<resource>.controller.js` reading only `req.validated.*`.
+6. Create `src/routes/<resource>.routes.js` with `validate()` middleware and no `DELETE` route.
+7. Mount the new router in `src/routes/index.js` under `/<resources>`.
+8. Copy `tests/brands.test.js` to `tests/<resources>.test.js` using `createTestApp()`.
+9. Create `scripts/seed/<resource>.seed.js` (copy `brands.seed.js`) and add one line for it in `scripts/seed/index.js`.
+
+## 6. Zod 4 Notes
+
+This project uses **Zod 4** (do not write Zod 3 syntax). See `src/schemas/brand.schema.js` for working examples:
+
+- Use `z.strictObject({ ... })` so unknown fields are rejected with `400`.
+- Use `z.uuid({ error: '...' })` and `z.email({ error: '...' })`.
+- Custom messages always use `{ error: '...' }` (never `message`, `required_error`, or `invalid_type_error`).
+- `validate()` reads `result.error.issues` and stores parsed values **only** on `req.validated.body`, `req.validated.query`, and `req.validated.params`.
+- Query booleans (like `?active=true|false`) use:
+  `z.enum(['true', 'false'], { error: 'active must be true or false' }).transform((v) => v === 'true').optional()`.
+
+## 7. Comments
+
+- Write in simple English for junior teammates.
+- Explain **WHY** a rule or step exists, not WHAT the JavaScript syntax does.
+- Add a 2–3 line `// Purpose:` comment at the top of every file.
+- Add JSDoc comments (`@param`, `@returns`) on every function.
+
+## 8. Stay in Your Lane
+
+- Build **only** the resource(s) assigned to your task.
+- Do not refactor existing code or add features that were not asked for.
+- Do **not** modify shared files: `src/store/`, `src/middleware/`, `src/errors/`, `src/app.js`, `src/server.js`, `package.json`, `src/routes/index.js` (except adding your one `router.use(...)` mount line), or `scripts/seed/index.js` (except adding your one seed line).
+- Do not edit `docs/data-model.md`. If it is unclear or looks wrong, ask Jude.
+- **Never** add or upgrade npm packages without asking Jude first.
+- Anything that changes **stock or money** (`sales`, `deliveries`, `payments`, `returns`, `stock_adjustments`) is owned by Jude — do not build it; ask Jude.
+
+## 9. Dev Log
+
+Append an entry to `docs/dev-log/<your-name>.md` after every task using this template:
+
+```markdown
+## YYYY-MM-DD — <Short task title>
+
+- **Files created or changed:** list every file
+- **Decisions and why:** key choices in simple English
+- **How to test:** exact commands or curl calls
+```
+
+## 10. Git Workflow
+
+- Branch from `dev` and name it `feature/<your-name>-<task>`.
+- Keep pull requests small and focused on one task.
+- Never commit `.env` or `data/`.
+- Describe what the PR does and how you tested it.
+- Wait for Jude's review before merging.
+
+## 11. Definition of Done
+
+- Tests written for every endpoint, status code, and business rule (using `createTestApp()`).
+- **You personally run** `npm test`, `npm run lint`, and `npm run format:check` inside `server/` and see all three pass (do not trust an AI summary — run them yourself).
+- Dev log updated in `docs/dev-log/<your-name>.md`.
+- Open a pull request into `dev` (never push directly to `main` or `dev`).
+- Run `npm run format` as your very last command after your final edit, then run `npm run format:check` again. AI assistants often leave files unformatted.
+
+## 12. When Stuck
+
+- Stop and ask Jude before guessing or changing shared infrastructure.
+- Share the **exact error message** and the command you ran.
