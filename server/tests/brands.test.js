@@ -1,30 +1,23 @@
 // Purpose: Integration tests for the /api/v1/brands template endpoints using Vitest and Supertest.
 // Each test runs against a fresh temporary JSON file so tests stay isolated and never touch data/db.json.
 
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createJsonStore } from '../src/store/index.js';
+import { createTestApp } from './helpers/testApp.js';
 
 describe('Stage 4: /api/v1/brands', () => {
-  let tempDir;
-  let dataFile;
-  let store;
   let app;
+  let dataFile;
+  let cleanup;
 
   beforeEach(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bookshop-pos-brands-'));
-    dataFile = path.join(tempDir, 'db.json');
-    store = createJsonStore({ filePath: dataFile });
-    await store.init();
-    app = createApp({ store });
+    ({ app, dataFile, cleanup } = await createTestApp());
   });
 
   afterEach(async () => {
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await cleanup();
   });
 
   it('creates a brand with 201, trimmed name, server UUID, and active: true', async () => {

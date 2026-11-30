@@ -237,3 +237,42 @@ How to test it:
 Assumptions:
 - Brands are never deleted; setting `active: false` via `PATCH` hides a brand instead.
 - Teammates will copy this exact 5-file + test pattern for `levels`, `suppliers`, `customers`, and other resources.
+
+
+## 2026-11-30 — Stage 5: Automation and shared helpers
+
+Files created:
+- server/tests/helpers/testApp.js
+- server/.husky/pre-commit
+- .github/workflows/ci.yml
+- server/scripts/seed/brands.seed.js
+- server/scripts/seed/index.js
+
+Files changed:
+- server/tests/brands.test.js
+- server/package.json
+- server/package-lock.json
+- server/README.md
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Adds a shared `createTestApp()` helper in `server/tests/helpers/testApp.js` so every resource test suite gets an isolated temp-file store and Express app in one line, and refactors `server/tests/brands.test.js` to use it.
+- Adds Husky (`^9.1.7`) and `lint-staged` (`^17.6.3`) as dev dependencies with `server/.husky/pre-commit` so every `git commit` from the repo root automatically runs Prettier (`--write`) and ESLint (`--fix`) on staged files in `server/`. The `prepare` script (`cd .. && husky server/.husky || true`) installs the hook automatically when teammates run `cd server && npm install` after cloning, and exits cleanly without failing when `.git` is absent (such as in CI or non-git builds).
+- Adds `.github/workflows/ci.yml` at the repository root to run `npm ci`, `npm run lint`, `npm run format:check`, `npm test`, and `npm audit --omit=dev --audit-level=high` inside `server/` on PRs and pushes to `main` and `dev`, across Node 22.13.0 and current LTS.
+- Adds modular sample data seeding via `npm run seed` (`scripts/seed/index.js` + `scripts/seed/brands.seed.js`) using the real brand service, refusing when the data file already has data unless `--force` is passed.
+- Updates `server/README.md` with the Scripts list, `DATA_FILE` env var, and pre-commit hook explanation.
+
+How to test it:
+- Run `cd server`
+- Run `npm test`
+- Run `npm run lint`
+- Run `npm run format:check`
+- Run `npm run seed` once (adds sample brands), then run `npm run seed` a second time (refuses because data already exists).
+- After cloning the repo, a teammate runs `cd server && npm install`, which triggers the `prepare` script and sets Git's `core.hooksPath` to `server/.husky/_` automatically.
+
+Assumptions:
+- `server/.husky/pre-commit` is committed with executable permissions (`chmod +x`), while Husky's generated `server/.husky/_/` folder remains git-ignored.
+- Teammates will add future resource seeders by copying `scripts/seed/brands.seed.js` and registering them in `SEEDERS` inside `scripts/seed/index.js`.
