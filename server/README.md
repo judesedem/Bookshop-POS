@@ -43,6 +43,15 @@ All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login
 - `GET /api/v1/deliveries/:delivery_id` — Fetch one delivery with its lines and total (`404` if missing).
 - Deliveries are append-only (no `PUT`, `PATCH`, or `DELETE`); corrections are handled later via supplier returns and stock adjustments.
 
+### Supplier payments, returns, and balances
+
+- `POST /api/v1/supplier-payments` — Record a payment to any existing supplier (active or inactive) with `supplier_id`, positive integer `amount` in pesewas, optional `paid_at`, optional `note`. Rejects overpayments with `409 CONFLICT` including the current balance owed. Append-only (no `PUT`/`PATCH`/`DELETE`).
+- `GET /api/v1/supplier-payments` & `GET /api/v1/supplier-payments/:payment_id` — List payments newest first (filters `supplier_id`, `from`, `to`, pagination `page`, `limit` default `20`, max `100`) or fetch one (`404` if missing).
+- `POST /api/v1/supplier-returns` — Record a single-product return to its active supplier (`product_id`, positive integer `quantity`, integer `unit_cost` >= 0, optional `reason`, optional `returned_at`). Atomically reduces stock without changing `latest_cost` and reduces supplier debt (negative credit balances allowed). Append-only.
+- `GET /api/v1/supplier-returns` & `GET /api/v1/supplier-returns/:return_id` — List returns newest first (same filters and pagination) or fetch one (`404` if missing).
+- `GET /api/v1/suppliers/balances` — Return `{ supplier_id, active, total_delivered, total_paid, total_returned, balance_owed }` for every supplier (active or inactive) with a non-zero balance, sorted descending by `balance_owed`.
+- `GET /api/v1/suppliers/:supplier_id/balance` — Return the calculated balance breakdown for one supplier (`404` if missing).
+
 ## Environment variables
 
 - `PORT`: the port that the Express app listens on. Default value is `3000`.
