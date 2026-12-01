@@ -9,6 +9,7 @@ import { createAuthService } from '../services/auth.service.js';
 import { store as defaultStore } from '../store/index.js';
 import { createProtectedAuthRouter, createPublicAuthRouter } from './auth.routes.js';
 import { createBrandRouter } from './brand.routes.js';
+import { createDeliveryRouter } from './delivery.routes.js';
 import { createHealthRouter } from './health.routes.js';
 
 /**
@@ -42,6 +43,7 @@ export function createApiRouter({
   // Protected routes (Bearer token required):
   router.use('/auth', createProtectedAuthRouter({ authController }));
   router.use('/brands', createBrandRouter(store));
+  router.use('/deliveries', createDeliveryRouter(store));
 
   return router;
 }

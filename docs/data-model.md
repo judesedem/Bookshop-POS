@@ -54,6 +54,8 @@ Lists the shopkeeper picks from, so spelling is always the same.
 | low_stock_level | flag when quantity is at or below this |
 | active | false hides it from checkout |
 
+A new product starts with `quantity = 0` and `latest_cost = 0`.
+
 ### product_attribute
 | Column | Notes |
 | --- | --- |

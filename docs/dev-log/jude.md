@@ -364,3 +364,15 @@ How to test it:
 - Run `npm run lint`
 - Run `npm run format:check`
 - Generate a password hash with `npm run hash-password -- "your-password"` and set `JWT_SECRET`, `SHOP_USERNAME`, and `SHOP_PASSWORD_HASH` in `.env`, then test `POST /api/v1/auth/login` and `GET /api/v1/auth/me`.
+
+
+## 2026-12-01 — Stage 8: Deliveries (stock in from suppliers)
+
+- **Files created or changed:** `server/src/schemas/delivery.schema.js`, `server/src/repositories/delivery.repository.js`, `server/src/services/delivery.service.js`, `server/src/controllers/delivery.controller.js`, `server/src/routes/delivery.routes.js`, `server/src/routes/index.js`, `server/tests/deliveries.test.js`, `server/README.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Kept deliveries strictly append-only (`POST /api/v1/deliveries`, `GET /api/v1/deliveries`, `GET /api/v1/deliveries/:delivery_id`, no `PUT`/`PATCH`/`DELETE`) so stock and cost history stay auditable; corrections happen later through supplier returns and stock adjustments.
+  - Ran all supplier checks, product checks (exists, active, belongs to the delivery's supplier per Rule 3), duplicate line checks, stock increases, `latest_cost` replacements, and inserts inside ONE `store.transaction()` so any failure rolls back completely.
+  - Computed delivery `total` on the server in integer pesewas and used `z.strictObject` so client-supplied totals or unknown fields are rejected with `400`.
+  - Returned paginated list responses as `{ data: [...], meta: { page, limit, total, total_pages } }` sorted newest-first, with `limit` defaulting to `20` and capped at `100`.
+  - Added "A new product starts with `quantity = 0` and `latest_cost = 0`." to `docs/data-model.md`.
+- **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
