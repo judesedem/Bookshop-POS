@@ -1,23 +1,54 @@
 // Purpose: Provide a shared test helper that spins up an isolated Express app with a temp JSON store.
-// Every resource test suite can call createTestApp() instead of repeating temp-folder boilerplate.
+// Also creates a valid JWT authHeader so every resource test suite can call protected routes easily.
 
+import jwt from 'jsonwebtoken';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../../src/app.js';
+import { loadConfig } from '../../src/config/env.js';
 import { createJsonStore } from '../../src/store/index.js';
+import { hashPassword } from '../../src/utils/password.js';
+
+const TEST_USERNAME = 'shopkeeper';
+const TEST_PASSWORD = 'test-shop-password-123';
+const TEST_JWT_SECRET = 'test-only-jwt-secret-must-be-at-least-32-chars';
+
+// Why: Hashing with scrypt takes a few milliseconds; caching the test hash once per test
+// file keeps the Vitest suite fast without weakening real password verification.
+let cachedPasswordHashPromise = null;
 
 /**
- * Create an isolated Express app backed by a temporary JSON data file.
+ * Return the cached scrypt hash for the default test shopkeeper password.
  *
+ * @returns {Promise<string>} Scrypt password hash string.
+ */
+function getTestPasswordHash() {
+  if (!cachedPasswordHashPromise) {
+    cachedPasswordHashPromise = hashPassword(TEST_PASSWORD);
+  }
+  return cachedPasswordHashPromise;
+}
+
+/**
+ * Create an isolated Express app backed by a temporary JSON data file and a valid auth header.
+ *
+ * @param {{
+ *   config?: Parameters<typeof loadConfig>[0],
+ *   loginRateLimit?: { windowMs?: number, limit?: number },
+ * }} [options={}] - Optional config or rate-limit overrides for specific tests.
  * @returns {Promise<{
  *   app: import('express').Express,
  *   store: ReturnType<typeof createJsonStore>,
  *   dataFile: string,
  *   cleanup: () => Promise<void>,
- * }>} Ready-to-test app, initialized store, temp file path, and cleanup function.
+ *   authHeader: { Authorization: string },
+ *   token: string,
+ *   config: ReturnType<typeof loadConfig>,
+ *   credentials: { username: string, password: string },
+ * }>} Ready-to-test app, initialized store, temp file path, authHeader, and cleanup function.
  */
-export async function createTestApp() {
+export async function createTestApp(options = {}) {
   // Why: Each test gets its own OS temp folder so tests never interfere with each other
   // and never touch the real server/data/db.json file.
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bookshop-pos-test-'));
@@ -25,7 +56,29 @@ export async function createTestApp() {
   const store = createJsonStore({ filePath: dataFile });
   await store.init();
 
-  const app = createApp({ store });
+  const shopPasswordHash = await getTestPasswordHash();
+  const config = loadConfig({
+    isTest: true,
+    jwtSecret: TEST_JWT_SECRET,
+    jwtExpiresIn: '8h',
+    shopUsername: TEST_USERNAME,
+    shopPasswordHash,
+    corsOrigins: ['http://localhost:5173'],
+    ...options.config,
+  });
+
+  const app = createApp({
+    store,
+    config,
+    loginRateLimit: options.loginRateLimit,
+  });
+
+  const token = jwt.sign({ sub: config.shopUsername }, config.jwtSecret, {
+    algorithm: 'HS256',
+    expiresIn: config.jwtExpiresIn,
+  });
+
+  const authHeader = { Authorization: `Bearer ${token}` };
 
   /**
    * Remove the temporary folder and data file created for this test.
@@ -36,5 +89,17 @@ export async function createTestApp() {
     await fs.rm(tempDir, { recursive: true, force: true });
   }
 
-  return { app, store, dataFile, cleanup };
+  return {
+    app,
+    store,
+    dataFile,
+    cleanup,
+    authHeader,
+    token,
+    config,
+    credentials: {
+      username: config.shopUsername,
+      password: TEST_PASSWORD,
+    },
+  };
 }

@@ -1,7 +1,8 @@
-// Purpose: Entry point that initializes the data store, starts the HTTP server, and handles shutdown.
+// Purpose: Entry point that validates config, initializes the data store, starts HTTP, and handles shutdown.
 // Run via "npm run dev" (with .env) or "npm start" (using .env if it exists).
 
 import { createApp } from './app.js';
+import { loadConfig } from './config/env.js';
 import { store } from './store/index.js';
 import { logger } from './utils/logger.js';
 
@@ -94,18 +95,22 @@ function registerShutdownHandlers(server) {
 }
 
 /**
- * Initialize the data store, create the Express app, and start listening for HTTP connections.
+ * Validate config, initialize the data store, create the Express app, and start listening.
  *
  * @returns {Promise<import('node:http').Server>} Running HTTP server instance.
  */
 export async function startServer() {
   const port = parsePort(process.env.PORT);
 
+  // Why: Validate JWT_SECRET and CORS settings before opening the port so a misconfigured
+  // server fails immediately on startup instead of failing on the first request.
+  const config = loadConfig();
+
   // Why: Load and validate the JSON data file BEFORE opening the HTTP port so the server
   // fails loudly on a corrupted file and never serves requests before data is ready.
   await store.init();
 
-  const app = createApp();
+  const app = createApp({ config });
   const server = app.listen(port, () => {
     logger.info({ port, data_file: store.getFilePath() }, 'Bookshop POS server listening');
   });

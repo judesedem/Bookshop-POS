@@ -1,21 +1,46 @@
 // Purpose: Combine all v1 API feature routers under a single /api/v1 Express router.
-// Accepts a store instance so tests can inject an isolated temporary store cleanly.
+// Applies requireAuth in one place so every route except GET /health and POST /auth/login is protected automatically.
 
 import { Router } from 'express';
+import { loadConfig } from '../config/env.js';
+import { createAuthController } from '../controllers/auth.controller.js';
+import { createRequireAuth } from '../middleware/requireAuth.js';
+import { createAuthService } from '../services/auth.service.js';
 import { store as defaultStore } from '../store/index.js';
+import { createProtectedAuthRouter, createPublicAuthRouter } from './auth.routes.js';
 import { createBrandRouter } from './brand.routes.js';
 import { createHealthRouter } from './health.routes.js';
 
 /**
  * Create the root v1 API router mounted at /api/v1.
  *
- * @param {{ store?: import('../store/index.js').store }} [options={}] - Optional dependencies.
+ * @param {{
+ *   store?: import('../store/index.js').store,
+ *   config?: ReturnType<typeof loadConfig>,
+ *   loginRateLimit?: { windowMs?: number, limit?: number },
+ * }} [options={}] - Optional dependencies for app wiring and tests.
  * @returns {import('express').Router} Express router with all v1 endpoints registered.
  */
-export function createApiRouter({ store = defaultStore } = {}) {
+export function createApiRouter({
+  store = defaultStore,
+  config = loadConfig(),
+  loginRateLimit,
+} = {}) {
   const router = Router();
+  const authService = createAuthService(config);
+  const authController = createAuthController(authService);
+  const requireAuth = createRequireAuth({ jwtSecret: config.jwtSecret });
 
+  // Public routes (no Bearer token required):
   router.use('/health', createHealthRouter());
+  router.use('/auth', createPublicAuthRouter({ authController, loginRateLimit }));
+
+  // Why: Mounting requireAuth once here protects every route below automatically,
+  // so teammates cannot accidentally forget authentication on a new resource.
+  router.use(requireAuth);
+
+  // Protected routes (Bearer token required):
+  router.use('/auth', createProtectedAuthRouter({ authController }));
   router.use('/brands', createBrandRouter(store));
 
   return router;

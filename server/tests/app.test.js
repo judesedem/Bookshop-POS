@@ -76,13 +76,14 @@ describe('Stage 2: App core', () => {
 
   it('returns 404 in standard error format for unknown routes', async () => {
     const app = createApp();
-    const response = await request(app).get('/api/v1/does-not-exist');
+    // Why: Routes outside /api/v1 bypass requireAuth and reach the 404 handler directly.
+    const response = await request(app).get('/does-not-exist');
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({
       error: {
         code: 'NOT_FOUND',
-        message: 'Route not found: GET /api/v1/does-not-exist',
+        message: 'Route not found: GET /does-not-exist',
       },
     });
   });
