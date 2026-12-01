@@ -375,4 +375,46 @@ How to test it:
   - Computed delivery `total` on the server in integer pesewas and used `z.strictObject` so client-supplied totals or unknown fields are rejected with `400`.
   - Returned paginated list responses as `{ data: [...], meta: { page, limit, total, total_pages } }` sorted newest-first, with `limit` defaulting to `20` and capped at `100`.
   - Added "A new product starts with `quantity = 0` and `latest_cost = 0`." to `docs/data-model.md`.
+## 2026-12-01 — Stage 7b: Security hardening of auth and API layer
+
+Files created:
+- server/src/middleware/rateLimit.js
+
+Files changed:
+- server/src/config/env.js
+- server/src/controllers/auth.controller.js
+- server/src/middleware/requireAuth.js
+- server/src/routes/auth.routes.js
+- server/src/routes/index.js
+- server/src/app.js
+- server/tests/helpers/testApp.js
+- server/tests/auth.test.js
+- server/.env.example
+- server/README.md
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Logs every failed login and every rejected token at `warn` level with Pino (`request_id`, `ip`, and a short `reason`), never logging passwords or tokens.
+- Adds a general `/api/v1` rate limiter (default 300 requests/minute per IP) alongside the stricter login limiter (default 10 attempts/15 minutes per IP), both configurable via `RATE_LIMIT_MAX` and `LOGIN_RATE_LIMIT_MAX` and returning `429 RATE_LIMITED` in our standard error shape.
+- Adds `TRUST_PROXY` (default `false`) applied via `app.set('trust proxy', ...)` so per-IP rate limiting works accurately behind hosting reverse proxies.
+- Enforces strict startup validation when `NODE_ENV=production`: refuses to start unless `JWT_SECRET` (32+ chars), `CORS_ORIGIN`, and `SHOP_PASSWORD_HASH` are all explicitly set.
+- Adds a "Security notes" section to `server/README.md` covering what is protected and known limits, updates `server/.env.example`, and adds tests for warn-level auth logging without secrets, general 429 rate limiting, and production startup checks.
+
+How to test it:
+- Run `cd server`
+- Run `npm test`
+- Run `npm run lint`
+- Run `npm run format:check`
+
+
+## 2026-12-01 — Logging cleanup and login rate-limit refinement
+
+- **Files created or changed:** `server/package.json`, `server/package-lock.json`, `server/src/app.js`, `server/src/middleware/rateLimit.js`, `server/tests/auth.test.js`, `server/README.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Added `pino-pretty` as a devDependency only and piped `npm run dev` through it so local logs are readable while `npm start` keeps printing raw JSON for production.
+  - Added compact `pino-http` serializers (`req: { id, method, url, ip }`, `res: { statusCode }`, keeping `responseTime` and `Authorization` redaction) and logged healthy `GET /api/v1/health` checks at `debug` level so routine uptime pings do not flood info logs (failed health checks still log normally).
+  - Exempted `GET /api/v1/health` from the general `/api/v1` rate limiter for hosting uptime probes, and set `skipSuccessfulRequests: true` on the login limiter so only failed login attempts count toward the 10-attempt lockout.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.

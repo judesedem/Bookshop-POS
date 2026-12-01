@@ -35,8 +35,10 @@ function getTestPasswordHash() {
  *
  * @param {{
  *   config?: Parameters<typeof loadConfig>[0],
+ *   apiRateLimit?: { windowMs?: number, limit?: number },
  *   loginRateLimit?: { windowMs?: number, limit?: number },
- * }} [options={}] - Optional config or rate-limit overrides for specific tests.
+ *   logger?: import('pino').Logger,
+ * }} [options={}] - Optional config, rate-limit, or logger overrides for specific tests.
  * @returns {Promise<{
  *   app: import('express').Express,
  *   store: ReturnType<typeof createJsonStore>,
@@ -70,7 +72,9 @@ export async function createTestApp(options = {}) {
   const app = createApp({
     store,
     config,
+    apiRateLimit: options.apiRateLimit,
     loginRateLimit: options.loginRateLimit,
+    logger: options.logger,
   });
 
   const token = jwt.sign({ sub: config.shopUsername }, config.jwtSecret, {

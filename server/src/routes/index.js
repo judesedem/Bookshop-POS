@@ -34,7 +34,13 @@ export function createApiRouter({
 
   // Public routes (no Bearer token required):
   router.use('/health', createHealthRouter());
-  router.use('/auth', createPublicAuthRouter({ authController, loginRateLimit }));
+  router.use(
+    '/auth',
+    createPublicAuthRouter({
+      authController,
+      loginRateLimit: { limit: config.loginRateLimitMax, ...loginRateLimit },
+    }),
+  );
 
   // Why: Mounting requireAuth once here protects every route below automatically,
   // so teammates cannot accidentally forget authentication on a new resource.

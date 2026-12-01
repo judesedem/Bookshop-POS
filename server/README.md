@@ -19,8 +19,8 @@ npm run dev
 
 ## Scripts
 
-- `npm run dev` — Start the server with `node --watch` using `.env` (restarts automatically on file changes).
-- `npm start` — Start the server using `.env` if it exists (safe without a `.env` file).
+- `npm run dev` — Start the server with `node --watch` using `.env` and pipe logs through `pino-pretty` for readable local output (restarts automatically on file changes).
+- `npm start` — Start the server using `.env` if it exists and print raw JSON logs for production (safe without a `.env` file).
 - `npm test` — Run all Vitest unit and integration tests.
 - `npm run lint` — Check code with ESLint.
 - `npm run format` — Format files with Prettier.
@@ -52,6 +52,26 @@ All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login
 - `SHOP_USERNAME`: username for the single shopkeeper account.
 - `SHOP_PASSWORD_HASH`: `scrypt` password hash generated via `npm run hash-password`.
 - `CORS_ORIGIN`: comma-separated list of allowed front-end origins. Default value is `http://localhost:5173`.
+- `RATE_LIMIT_MAX`: maximum `/api/v1` requests per minute per IP. Default value is `300`.
+- `LOGIN_RATE_LIMIT_MAX`: maximum `POST /api/v1/auth/login` attempts per 15 minutes per IP. Default value is `10`.
+- `TRUST_PROXY`: Express `trust proxy` setting (`false` by default; set to `1` behind a hosting reverse proxy so per-IP rate limiting sees real client IPs).
+
+## Security notes
+
+### What is protected
+
+- **Authentication:** Every route under `/api/v1` (except `GET /health` and `POST /auth/login`) requires a valid HS256 Bearer JWT verified by `requireAuth`.
+- **Password storage:** Passwords are hashed with `node:crypto` `scrypt` + random salts and checked with `timingSafeEqual` (including a dummy check on unknown usernames so timing and error messages match).
+- **Rate limiting:** All `/api/v1` routes share a per-IP limit (`300/min` default), with `GET /api/v1/health` exempt so uptime probes do not burn the quota. `POST /api/v1/auth/login` has a stricter per-IP limit (`10/15min` default) that counts failed attempts only (`skipSuccessfulRequests: true`), both returning `429 RATE_LIMITED`.
+- **Safe logging & headers:** `helmet` sets security headers, `cors` enforces an origin allowlist, `pino` redacts `Authorization` headers, and failed logins / rejected tokens are logged at `warn` level without secrets.
+- **Production startup checks:** When `NODE_ENV=production`, the server refuses to start unless `JWT_SECRET` (32+ chars), `CORS_ORIGIN`, and `SHOP_PASSWORD_HASH` are all explicitly set.
+
+### Known limits
+
+- **Client-side token storage:** The JWT is kept on the client, so protecting the front end against XSS and keeping `JWT_EXPIRES_IN` short are important.
+- **Logout does not revoke tokens:** There is no server-side token blocklist; logging out simply deletes the token in the front end, so a stolen token remains valid until it expires.
+- **JSON data file backups:** Storage is a single local JSON file (`data/db.json`); back it up regularly because there is no built-in replication or point-in-time recovery.
+- **HTTPS required in deployment:** Always deploy behind HTTPS so passwords and Bearer tokens are never sent in plain text over the network.
 
 ## Notes
 
