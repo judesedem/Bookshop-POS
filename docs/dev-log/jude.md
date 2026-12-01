@@ -440,3 +440,14 @@ How to test it:
   - Copied `product.selling_price` into `sale_item.unit_price` and `product.latest_cost` into `sale_item.unit_cost` at sale time so later price or cost changes never alter past receipts or profit calculations.
   - Made `amount_paid` optional (defaulting to full `total` for walk-in cash sales), rejected `amount_paid > total` (`400`), and required an active `customer_id` whenever `amount_paid < total` (credit sale). Left `payment_method` out because `docs/data-model.md` does not include it yet.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
+
+
+## 2026-12-01 — Stage 11: Customer payments, balances, and credit-limit warning
+
+- **Files created or changed:** `server/src/schemas/customerPayment.schema.js`, `server/src/schemas/customerBalance.schema.js`, `server/src/repositories/customerBalance.repository.js`, `server/src/repositories/customerPayment.repository.js`, `server/src/services/customerBalance.service.js`, `server/src/services/customerPayment.service.js`, `server/src/controllers/customerPayment.controller.js`, `server/src/controllers/customerBalance.controller.js`, `server/src/routes/customerPayment.routes.js`, `server/src/routes/customerBalance.routes.js`, `server/src/services/sale.service.js`, `server/src/controllers/sale.controller.js`, `server/src/routes/index.js`, `server/tests/customerCredit.test.js`, `server/README.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Placed customer balance calculation in one reusable pure function `computeCustomerBalanceFromData()` (`customerBalance.service.js`) with a single `totalCreditReturns = 0` hook ready for Stage 12 customer returns, shared by balance endpoints, customer payments, and the sale credit-limit warning.
+  - Allowed customer payments for any existing customer (active or inactive) up to `balance_owed` inside ONE `store.transaction()` so inactive debtors can still settle balances and concurrent overpayments cannot race (`409 CONFLICT` with balance in message).
+  - Included every customer (active or inactive) with a non-zero balance in `GET /api/v1/customers/balances` with an `active` boolean, and registered `/balances` before `/:customer_id/balance` so it is never swallowed as an ID.
+  - Added a non-blocking `warnings: [{ code: 'CREDIT_LIMIT_EXCEEDED', message, credit_limit, balance_owed }]` response field to `POST /api/v1/sales` when a credit sale pushes a customer with a `credit_limit` over their limit, omitting `warnings` when none apply and on `200` idempotent replays.
+- **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
