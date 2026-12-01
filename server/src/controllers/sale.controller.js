@@ -21,8 +21,21 @@ export function createSaleController(saleService) {
    */
   async function create(req, res) {
     const idempotencyKey = req.validated.headers['idempotency-key'];
-    const { sale, replayed } = await saleService.createSale(idempotencyKey, req.validated.body);
-    return res.status(replayed ? 200 : 201).json({ data: sale });
+    const { sale, replayed, warnings } = await saleService.createSale(
+      idempotencyKey,
+      req.validated.body,
+    );
+
+    // Why: On an idempotent replay (200), return the original sale without recomputing warnings.
+    if (replayed) {
+      return res.status(200).json({ data: sale });
+    }
+
+    if (warnings && warnings.length > 0) {
+      return res.status(201).json({ data: sale, warnings });
+    }
+
+    return res.status(201).json({ data: sale });
   }
 
   /**

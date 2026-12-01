@@ -9,6 +9,8 @@ import { createAuthService } from '../services/auth.service.js';
 import { store as defaultStore } from '../store/index.js';
 import { createProtectedAuthRouter, createPublicAuthRouter } from './auth.routes.js';
 import { createBrandRouter } from './brand.routes.js';
+import { createCustomerBalanceRouter } from './customerBalance.routes.js';
+import { createCustomerPaymentRouter } from './customerPayment.routes.js';
 import { createDeliveryRouter } from './delivery.routes.js';
 import { createHealthRouter } from './health.routes.js';
 import { createSaleRouter } from './sale.routes.js';
@@ -53,6 +55,10 @@ export function createApiRouter({
   // Protected routes (Bearer token required):
   router.use('/auth', createProtectedAuthRouter({ authController }));
   router.use('/brands', createBrandRouter(store));
+  router.use('/customer-payments', createCustomerPaymentRouter(store));
+  // Why: Mount customerBalanceRouter before any future customer CRUD router so /customers/balances
+  // is matched before /:customer_id.
+  router.use('/customers', createCustomerBalanceRouter(store));
   router.use('/deliveries', createDeliveryRouter(store));
   router.use('/sales', createSaleRouter(store));
   router.use('/supplier-payments', createSupplierPaymentRouter(store));

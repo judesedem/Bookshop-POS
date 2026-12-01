@@ -4,6 +4,7 @@
 import { AppError } from '../errors/AppError.js';
 import { createSaleRepository } from '../repositories/sale.repository.js';
 import { generateId } from '../utils/id.js';
+import { computeCustomerBalanceFromData } from './customerBalance.service.js';
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -250,8 +251,9 @@ export function createSaleService(store) {
         );
       }
 
+      let customer = null;
       if (customer_id !== undefined) {
-        const customer = saleRepository.getCustomerInDraft(draft, customer_id);
+        customer = saleRepository.getCustomerInDraft(draft, customer_id);
         if (!customer) {
           throw new AppError(400, 'VALIDATION_ERROR', `Customer "${customer_id}" does not exist.`);
         }
@@ -278,9 +280,30 @@ export function createSaleService(store) {
       saleRepository.insertSale(draft, saleRecord);
       saleRepository.insertSaleItems(draft, resolvedLines);
 
+      // Why: Credit limit is a non-blocking warning (Rule 6). Compute the post-sale balance
+      // on the draft only for credit sales where the customer has an explicit credit_limit.
+      const warnings = [];
+      if (effectiveAmountPaid < total && customer && customer.credit_limit != null) {
+        const postSaleBalance = computeCustomerBalanceFromData(customer, {
+          sales: draft.sale,
+          saleItems: draft.sale_item,
+          customerPayments: draft.customer_payment,
+        });
+
+        if (postSaleBalance.over_limit) {
+          warnings.push({
+            code: 'CREDIT_LIMIT_EXCEEDED',
+            message: `Customer "${customer.name}" balance (${postSaleBalance.balance_owed} pesewas) exceeds credit limit (${postSaleBalance.credit_limit} pesewas).`,
+            credit_limit: postSaleBalance.credit_limit,
+            balance_owed: postSaleBalance.balance_owed,
+          });
+        }
+      }
+
       return {
         sale: formatSaleResponse(saleRecord, resolvedLines),
         replayed: false,
+        warnings,
       };
     });
   }

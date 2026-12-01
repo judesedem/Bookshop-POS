@@ -1,0 +1,65 @@
+// Purpose: Define Zod 4 validation schemas for /api/v1/customer-payments requests.
+// Enforces positive integer pesewas for amount, ISO UTC dates, and strict object shapes.
+
+import { z } from 'zod';
+
+const isoDateOrDatetimeSchema = z.union([z.iso.datetime(), z.iso.date()], {
+  error: 'must be a valid ISO date (YYYY-MM-DD) or UTC datetime string',
+});
+
+/**
+ * Parse a query-string integer with a default value and optional upper bound.
+ *
+ * @param {number} defaultValue - Value used when the query param is omitted.
+ * @param {string} fieldName - Query param name for error messages.
+ * @param {number | null} [maxValue=null] - Optional hard maximum.
+ * @returns {import('zod').ZodType} Zod 4 schema for the query param.
+ */
+function createQueryIntSchema(defaultValue, fieldName, maxValue = null) {
+  let numSchema = z
+    .number({ error: `${fieldName} must be a whole number` })
+    .int({ error: `${fieldName} must be a whole number` })
+    .min(1, { error: `${fieldName} must be at least 1` });
+
+  if (maxValue !== null) {
+    numSchema = numSchema.max(maxValue, {
+      error: `${fieldName} must be at most ${maxValue}`,
+    });
+  }
+
+  return z
+    .string()
+    .regex(/^\d+$/, { error: `${fieldName} must be a positive integer` })
+    .transform((value) => Number(value))
+    .pipe(numSchema)
+    .optional()
+    .default(defaultValue);
+}
+
+// Why: z.strictObject rejects unknown fields (like a client-supplied balance) so only
+// valid data-model fields enter the service layer.
+export const createCustomerPaymentSchema = z.strictObject({
+  customer_id: z.uuid({ error: 'customer_id must be a valid UUID' }),
+  amount: z
+    .number({ error: 'amount must be a number' })
+    .int({ error: 'amount must be a whole number of pesewas' })
+    .min(1, { error: 'amount must be at least 1 pesewa' }),
+  paid_at: isoDateOrDatetimeSchema.optional(),
+  note: z
+    .string({ error: 'note must be a string' })
+    .trim()
+    .max(250, { error: 'note must be at most 250 characters' })
+    .optional(),
+});
+
+export const customerPaymentIdParamSchema = z.strictObject({
+  payment_id: z.uuid({ error: 'payment_id must be a valid UUID' }),
+});
+
+export const listCustomerPaymentsQuerySchema = z.strictObject({
+  customer_id: z.uuid({ error: 'customer_id must be a valid UUID' }).optional(),
+  from: isoDateOrDatetimeSchema.optional(),
+  to: isoDateOrDatetimeSchema.optional(),
+  page: createQueryIntSchema(1, 'page'),
+  limit: createQueryIntSchema(20, 'limit', 100),
+});
