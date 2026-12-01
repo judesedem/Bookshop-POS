@@ -32,6 +32,17 @@ npm run dev
 
 Running `npm install` inside `server/` automatically installs the Husky pre-commit hook (`server/.husky/pre-commit`). Whenever you run `git commit` from the repository root, `lint-staged` automatically runs Prettier (`--write`) and ESLint (`--fix`) on your staged files inside `server/`.
 
+## API
+
+All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login` require `Authorization: Bearer <token>`.
+
+### Deliveries (stock in from suppliers)
+
+- `POST /api/v1/deliveries` — Record a delivery from one active supplier with one or more lines (`product_id`, positive integer `quantity`, integer `unit_cost` in pesewas). Atomically increases stock, replaces `product.latest_cost`, and returns `201` with lines and server-computed `total`.
+- `GET /api/v1/deliveries` — List deliveries newest first, with optional `?supplier_id=`, `?from=`, `?to=` (ISO dates), and `?page=` / `?limit=` (default `20`, max `100`).
+- `GET /api/v1/deliveries/:delivery_id` — Fetch one delivery with its lines and total (`404` if missing).
+- Deliveries are append-only (no `PUT`, `PATCH`, or `DELETE`); corrections are handled later via supplier returns and stock adjustments.
+
 ## Environment variables
 
 - `PORT`: the port that the Express app listens on. Default value is `3000`.
