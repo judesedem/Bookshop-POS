@@ -318,3 +318,49 @@ What it does:
 
 How to test it:
 - Run `cd server && npm run format && npm run format:check` and confirm `server/AI_GUIDE.md` stays under 200 lines.
+
+
+## 2026-11-30 — Stage 7: Shopkeeper authentication and CORS allowlist
+
+Files created:
+- server/src/config/env.js
+- server/src/utils/password.js
+- server/scripts/hash-password.js
+- server/src/middleware/requireAuth.js
+- server/src/schemas/auth.schema.js
+- server/src/services/auth.service.js
+- server/src/controllers/auth.controller.js
+- server/src/routes/auth.routes.js
+- server/tests/auth.test.js
+
+Files changed:
+- server/package.json
+- server/package-lock.json
+- server/.env.example
+- server/src/utils/logger.js
+- server/src/routes/index.js
+- server/src/app.js
+- server/src/server.js
+- server/tests/helpers/testApp.js
+- server/tests/brands.test.js
+- server/tests/app.test.js
+- server/AI_GUIDE.md
+- server/README.md
+- docs/dev-log/jude.md
+
+Files removed:
+- None
+
+What it does:
+- Adds single-shopkeeper authentication using `jsonwebtoken` (HS256 only) and Node's built-in `crypto.scrypt` with random salts and `timingSafeEqual` verification, plus `npm run hash-password` (`scripts/hash-password.js`) to generate `SHOP_PASSWORD_HASH`.
+- Adds `POST /api/v1/auth/login` (rate-limited with `express-rate-limit` to 10 attempts per 15 minutes per IP, returning `429 RATE_LIMITED` in our standard error shape, and running scrypt even on unknown usernames so timing and the `401 UNAUTHORIZED` message match) and `GET /api/v1/auth/me`.
+- Mounts `requireAuth` once in `src/routes/index.js` so every route under `/api/v1` except `GET /health` and `POST /auth/login` is protected automatically.
+- Replaces open `cors()` with an allowlist built from `CORS_ORIGIN` (default `http://localhost:5173`), redacts `req.headers.authorization` in Pino logs, and refuses to start outside test mode if `JWT_SECRET` is missing or shorter than 32 characters.
+- Extends `createTestApp()` to return `authHeader`, updates `tests/brands.test.js` and `tests/app.test.js`, adds `tests/auth.test.js`, and updates `server/AI_GUIDE.md`, `server/README.md`, and `server/.env.example`.
+
+How to test it:
+- Run `cd server`
+- Run `npm test`
+- Run `npm run lint`
+- Run `npm run format:check`
+- Generate a password hash with `npm run hash-password -- "your-password"` and set `JWT_SECRET`, `SHOP_USERNAME`, and `SHOP_PASSWORD_HASH` in `.env`, then test `POST /api/v1/auth/login` and `GET /api/v1/auth/me`.

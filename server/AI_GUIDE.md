@@ -41,9 +41,10 @@ Requests flow strictly in one direction:
 - Primary keys: `<table>_id` (for example `brand_id`, `supplier_id`).
 - Success response: `{ "data": ... }` (`200` for GET/PATCH, `201` for POST).
 - Error response: `{ "error": { "code": "...", "message": "..." } }` via `AppError` and `errorHandler`.
-- Allowed status codes: `200`, `201`, `400`, `404`, `409`, `500`.
+- Allowed status codes: `200`, `201`, `400`, `401`, `404`, `409`, `429`, `500`.
 - Use `PATCH /:id` for partial updates. **No `DELETE` routes** — deactivate records with `active: false`.
 - Dates are ISO strings in UTC.
+- Authentication is applied once in `src/routes/index.js`: every new route mounted under `/api/v1` is protected automatically (no need to add `requireAuth` per route).
 
 ## 4. Store Rules (Most Important)
 
@@ -66,7 +67,7 @@ Follow these exact steps (also listed at the top of `src/services/brand.service.
 5. Create `src/controllers/<resource>.controller.js` reading only `req.validated.*`.
 6. Create `src/routes/<resource>.routes.js` with `validate()` middleware and no `DELETE` route.
 7. Mount the new router in `src/routes/index.js` under `/<resources>`.
-8. Copy `tests/brands.test.js` to `tests/<resources>.test.js` using `createTestApp()`.
+8. Copy `tests/brands.test.js` to `tests/<resources>.test.js` using `createTestApp()` and pass `.set(authHeader)` on every request.
 9. Create `scripts/seed/<resource>.seed.js` (copy `brands.seed.js`) and add one line for it in `scripts/seed/index.js`.
 
 ## 6. Zod 4 Notes
@@ -91,7 +92,7 @@ This project uses **Zod 4** (do not write Zod 3 syntax). See `src/schemas/brand.
 
 - Build **only** the resource(s) assigned to your task.
 - Do not refactor existing code or add features that were not asked for.
-- Do **not** modify shared files: `src/store/`, `src/middleware/`, `src/errors/`, `src/app.js`, `src/server.js`, `package.json`, `src/routes/index.js` (except adding your one `router.use(...)` mount line), or `scripts/seed/index.js` (except adding your one seed line).
+- Do **not** modify shared files: `src/config/`, `src/store/`, `src/middleware/`, `src/errors/`, `src/app.js`, `src/server.js`, `package.json`, `src/routes/index.js` (except adding your one `router.use(...)` mount line), or `scripts/seed/index.js` (except adding your one seed line).
 - Do not edit `docs/data-model.md`. If it is unclear or looks wrong, ask Jude.
 - **Never** add or upgrade npm packages without asking Jude first.
 - Anything that changes **stock or money** (`sales`, `deliveries`, `payments`, `returns`, `stock_adjustments`) is owned by Jude — do not build it; ask Jude.
@@ -118,7 +119,7 @@ Append an entry to `docs/dev-log/<your-name>.md` after every task using this tem
 
 ## 11. Definition of Done
 
-- Tests written for every endpoint, status code, and business rule (using `createTestApp()`).
+- Tests written for every endpoint, status code, and business rule (using `createTestApp()` and sending `authHeader` on protected requests).
 - **You personally run** `npm test`, `npm run lint`, and `npm run format:check` inside `server/` and see all three pass (do not trust an AI summary — run them yourself).
 - Dev log updated in `docs/dev-log/<your-name>.md`.
 - Open a pull request into `dev` (never push directly to `main` or `dev`).
