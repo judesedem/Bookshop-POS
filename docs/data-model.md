@@ -111,6 +111,9 @@ A product has at most one value per attribute.
 | return_id | PK |
 | sale_id, product_id | → sale_item (the line being returned) |
 | quantity | |
+| refund_total | server-computed: quantity × original sale_item `unit_price` (pesewas) |
+| credit_applied | portion of `refund_total` reducing the customer's balance owed (pesewas, never makes balance negative) |
+| cash_refunded | remaining portion of `refund_total` refunded in cash (pesewas) |
 | reason | |
 | returned_at | datetime |
 

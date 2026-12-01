@@ -75,6 +75,13 @@ curl -i -X POST http://localhost:3000/api/v1/sales \
 - `GET /api/v1/customers/balances` — Return `{ customer_id, active, total_credit_sales, total_paid, balance_owed, credit_limit, over_limit }` for every customer (active or inactive) with a non-zero balance, sorted descending by `balance_owed`.
 - `GET /api/v1/customers/:customer_id/balance` — Return the calculated balance breakdown for one customer (`404` if missing).
 
+### Customer returns (`sale_return`) and stock adjustments
+
+- `POST /api/v1/sale-returns` — Record a customer return against a sale line (`sale_id`, `product_id`, positive integer `quantity`, required `reason`, optional `returned_at`). Atomically checks cumulative returnable quantity (`409` if exceeded), restocks the product without changing `latest_cost`, and computes `refund_total = quantity × original sale_item.unit_price`. **Refund split rule:** if the sale belongs to a customer who currently owes money, `credit_applied` reduces their balance owed first (capped so balance never goes below `0`) and `cash_refunded` is the remainder; for walk-in sales or customers with `0` balance, the full refund is `cash_refunded`. Append-only.
+- `GET /api/v1/sale-returns` & `GET /api/v1/sale-returns/:return_id` — List customer returns newest first (filters `sale_id`, `customer_id`, `product_id`, `from`, `to`; pagination `page`, `limit` default `20`, max `100`) or fetch one (`404` if missing).
+- `POST /api/v1/stock-adjustments` — Record a signed non-zero stock adjustment (`product_id`, signed non-zero integer `quantity`, `reason` in `"damaged" | "lost" | "stocktake"`, optional `adjusted_at`). Snapshots `product.latest_cost` into `unit_cost`, refuses any adjustment that would make stock negative (`409`), and never changes `latest_cost`. Append-only.
+- `GET /api/v1/stock-adjustments` & `GET /api/v1/stock-adjustments/:adjustment_id` — List adjustments newest first (filters `product_id`, `from`, `to`; same pagination) or fetch one (`404` if missing).
+
 ## Environment variables
 
 - `PORT`: the port that the Express app listens on. Default value is `3000`.
