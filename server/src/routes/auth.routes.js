@@ -2,33 +2,9 @@
 // Splitting public and protected routers lets src/routes/index.js apply requireAuth in one central place.
 
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
-import { AppError } from '../errors/AppError.js';
+import { createLoginRateLimiter } from '../middleware/rateLimit.js';
 import { validate } from '../middleware/validate.js';
 import { loginSchema } from '../schemas/auth.schema.js';
-
-const DEFAULT_WINDOW_MS = 15 * 60 * 1000;
-const DEFAULT_MAX_ATTEMPTS = 10;
-
-/**
- * Create the per-IP rate limiter for POST /api/v1/auth/login.
- *
- * @param {{ windowMs?: number, limit?: number }} [options={}] - Optional overrides for tests.
- * @returns {import('express').RequestHandler} Rate limiting middleware.
- */
-export function createLoginRateLimiter(options = {}) {
-  return rateLimit({
-    windowMs: options.windowMs ?? DEFAULT_WINDOW_MS,
-    limit: options.limit ?? DEFAULT_MAX_ATTEMPTS,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    // Why: Forward a 429 AppError so rate-limit responses use the exact same
-    // { error: { code, message } } JSON format as every other API error.
-    handler: (_req, _res, next) => {
-      next(new AppError(429, 'RATE_LIMITED', 'Too many login attempts. Please try again later.'));
-    },
-  });
-}
 
 /**
  * Create the public auth router containing POST /login.

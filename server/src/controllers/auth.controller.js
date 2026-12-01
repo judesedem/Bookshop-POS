@@ -1,5 +1,8 @@
 // Purpose: Handle HTTP requests and responses for /api/v1/auth endpoints.
-// Thin handlers that delegate credential verification to auth.service.js and never log secrets.
+// Logs failed login attempts at warn level (request_id, ip, reason) without ever logging passwords or tokens.
+
+import { AppError } from '../errors/AppError.js';
+import { logger } from '../utils/logger.js';
 
 /**
  * Create the authentication controller bound to an auth service instance.
@@ -19,8 +22,25 @@ export function createAuthController(authService) {
    * @returns {Promise<import('express').Response>} 200 response with { token, expires_in }.
    */
   async function login(req, res) {
-    const result = await authService.login(req.validated.body);
-    return res.status(200).json({ data: result });
+    try {
+      const result = await authService.login(req.validated.body);
+      return res.status(200).json({ data: result });
+    } catch (err) {
+      if (err instanceof AppError && err.status === 401) {
+        const requestLogger = req.log || logger;
+        // Why: Logging failed logins at warn level helps spot brute-force attempts while
+        // keeping passwords and raw request bodies completely out of logs.
+        requestLogger.warn(
+          {
+            request_id: req.id,
+            ip: req.ip,
+            reason: 'invalid_credentials',
+          },
+          'Failed login attempt',
+        );
+      }
+      throw err;
+    }
   }
 
   /**

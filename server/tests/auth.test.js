@@ -2,6 +2,8 @@
 // Uses isolated temp-file test apps via createTestApp() so no real .env or data file is touched.
 
 import jwt from 'jsonwebtoken';
+import { Writable } from 'node:stream';
+import pino from 'pino';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/env.js';
@@ -137,6 +139,24 @@ describe('Stage 7: Authentication, rate limiting, and CORS', () => {
     }
   });
 
+  it('allows 12 successful logins in a row without triggering 429', async () => {
+    const limited = await createTestApp({
+      loginRateLimit: { windowMs: 60_000, limit: 10 },
+    });
+
+    try {
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const okRes = await request(limited.app)
+          .post('/api/v1/auth/login')
+          .send(limited.credentials);
+        expect(okRes.status).toBe(200);
+        expect(typeof okRes.body.data.token).toBe('string');
+      }
+    } finally {
+      await limited.cleanup();
+    }
+  });
+
   it('allows listed CORS origins and blocks unlisted origins', async () => {
     const allowedRes = await request(app)
       .get('/api/v1/health')
@@ -156,5 +176,136 @@ describe('Stage 7: Authentication, rate limiting, and CORS', () => {
     expect(() => loadConfig({ isTest: false, jwtSecret: 'too-short-secret' })).toThrow(
       /at least 32 characters/,
     );
+  });
+
+  it('logs failed login and rejected token at warn level without ever logging password or token', async () => {
+    const rawLogLines = [];
+    const memoryStream = new Writable({
+      write(chunk, _encoding, callback) {
+        rawLogLines.push(chunk.toString('utf8'));
+        callback();
+      },
+    });
+
+    const captureLogger = pino(
+      {
+        level: 'warn',
+        redact: { paths: ['req.headers.authorization'], censor: '[REDACTED]' },
+      },
+      memoryStream,
+    );
+
+    const loggedApp = await createTestApp({ logger: captureLogger });
+
+    try {
+      const secretAttemptedPassword = 'SuperSecretWrongPassword!987';
+      const failedLogin = await request(loggedApp.app).post('/api/v1/auth/login').send({
+        username: loggedApp.credentials.username,
+        password: secretAttemptedPassword,
+      });
+      expect(failedLogin.status).toBe(401);
+
+      const fakeSecretToken = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmYWtlIn0.bad-signature-token-value';
+      const rejectedToken = await request(loggedApp.app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${fakeSecretToken}`);
+      expect(rejectedToken.status).toBe(401);
+
+      const allLogsText = rawLogLines.join('');
+      expect(allLogsText).not.toContain(secretAttemptedPassword);
+      expect(allLogsText).not.toContain(fakeSecretToken);
+
+      const parsedLogs = rawLogLines.map((line) => JSON.parse(line));
+      const failedLoginLog = parsedLogs.find((entry) => entry.msg === 'Failed login attempt');
+      expect(failedLoginLog).toBeDefined();
+      expect(failedLoginLog.level).toBe(40);
+      expect(failedLoginLog.request_id).toBeDefined();
+      expect(failedLoginLog.ip).toBeDefined();
+      expect(failedLoginLog.reason).toBe('invalid_credentials');
+
+      const rejectedTokenLog = parsedLogs.find(
+        (entry) => entry.msg === 'Rejected authentication token',
+      );
+      expect(rejectedTokenLog).toBeDefined();
+      expect(rejectedTokenLog.level).toBe(40);
+      expect(rejectedTokenLog.request_id).toBeDefined();
+      expect(rejectedTokenLog.ip).toBeDefined();
+      expect(rejectedTokenLog.reason).toBe('invalid_token');
+    } finally {
+      await loggedApp.cleanup();
+    }
+  });
+
+  it('exempts GET /api/v1/health from the general rate limit while still returning 429 on other routes', async () => {
+    const limited = await createTestApp({
+      apiRateLimit: { windowMs: 60_000, limit: 3 },
+    });
+
+    try {
+      // Call /api/v1/health more times than the limit (5 > 3) and expect 200 every time.
+      for (let i = 0; i < 5; i += 1) {
+        const healthRes = await request(limited.app).get('/api/v1/health');
+        expect(healthRes.status).toBe(200);
+      }
+
+      // Another /api/v1 route must still be rate-limited after 3 requests.
+      for (let i = 0; i < 3; i += 1) {
+        const okRes = await request(limited.app).get('/api/v1/auth/me').set(limited.authHeader);
+        expect(okRes.status).toBe(200);
+      }
+
+      const blockedRes = await request(limited.app).get('/api/v1/auth/me').set(limited.authHeader);
+      expect(blockedRes.status).toBe(429);
+      expect(blockedRes.body).toEqual({
+        error: {
+          code: 'RATE_LIMITED',
+          message: 'Too many requests. Please try again later.',
+        },
+      });
+    } finally {
+      await limited.cleanup();
+    }
+  });
+
+  it('enforces strict startup checks when NODE_ENV=production', () => {
+    const validSecret = 'a-very-long-production-jwt-secret-at-least-32-chars';
+    const validHash = 'scrypt$N=16384,r=8,p=1$00112233445566778899aabbccddeeff$' + 'a'.repeat(128);
+
+    expect(() =>
+      loadConfig({
+        nodeEnv: 'production',
+        jwtSecret: 'short',
+        corsOrigin: 'https://pos.example.com',
+        shopPasswordHash: validHash,
+      }),
+    ).toThrow(/JWT_SECRET must be set/);
+
+    expect(() =>
+      loadConfig({
+        nodeEnv: 'production',
+        jwtSecret: validSecret,
+        corsOrigin: '',
+        shopPasswordHash: validHash,
+      }),
+    ).toThrow(/CORS_ORIGIN must be set explicitly/);
+
+    expect(() =>
+      loadConfig({
+        nodeEnv: 'production',
+        jwtSecret: validSecret,
+        corsOrigin: 'https://pos.example.com',
+        shopPasswordHash: '',
+      }),
+    ).toThrow(/SHOP_PASSWORD_HASH must be set/);
+
+    const validProdConfig = loadConfig({
+      nodeEnv: 'production',
+      jwtSecret: validSecret,
+      corsOrigin: 'https://pos.example.com',
+      shopPasswordHash: validHash,
+      trustProxy: '1',
+    });
+    expect(validProdConfig.corsOrigins).toEqual(['https://pos.example.com']);
+    expect(validProdConfig.trustProxy).toBe(1);
   });
 });
