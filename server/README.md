@@ -52,6 +52,22 @@ All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login
 - `GET /api/v1/suppliers/balances` — Return `{ supplier_id, active, total_delivered, total_paid, total_returned, balance_owed }` for every supplier (active or inactive) with a non-zero balance, sorted descending by `balance_owed`.
 - `GET /api/v1/suppliers/:supplier_id/balance` — Return the calculated balance breakdown for one supplier (`404` if missing).
 
+### Sales (point of sale)
+
+- `POST /api/v1/sales` — Record a sale atomically (`lines: [{ product_id, quantity }]`, optional `customer_id`, optional `amount_paid`, optional `sold_at`). Requires an `Idempotency-Key: <UUID>` header (`400` if missing or invalid). The server copies `product.selling_price` into `unit_price` and `product.latest_cost` into `unit_cost`, deducts stock, and issues `bill_no` (`B-000001`, etc.) inside one transaction. Returns `201` for a new sale, `200` if the same `Idempotency-Key` and payload are replayed, `422` if the same key is reused with a different payload, and `409` on insufficient stock. Credit sales (`amount_paid < total`) require an active `customer_id`. Append-only (no `PUT`/`PATCH`/`DELETE`).
+- `GET /api/v1/sales` — List sales newest first, with optional `?customer_id=`, `?bill_no=`, `?from=`, `?to=` (ISO dates), and `?page=` / `?limit=` (default `20`, max `100`).
+- `GET /api/v1/sales/:sale_id` — Fetch one sale with its lines, `line_total`, and `total` (`404` if missing).
+
+Example `POST /api/v1/sales` with `Idempotency-Key`:
+
+```bash
+curl -i -X POST http://localhost:3000/api/v1/sales \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000" \
+  -d '{"lines":[{"product_id":"<PRODUCT_UUID>","quantity":2}]}'
+```
+
 ## Environment variables
 
 - `PORT`: the port that the Express app listens on. Default value is `3000`.

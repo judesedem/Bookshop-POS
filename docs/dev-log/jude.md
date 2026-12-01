@@ -429,3 +429,14 @@ How to test it:
   - Registered `GET /api/v1/suppliers/balances` before `GET /api/v1/suppliers/:supplier_id/balance` so `/balances` is never treated as a supplier ID.
   - Kept payments and returns strictly append-only (no `PUT`, `PATCH`, or `DELETE`) and left `product.latest_cost` untouched on supplier returns.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
+
+
+## 2026-12-01 — Stage 10: Sales (point of sale core)
+
+- **Files created or changed:** `server/src/schemas/sale.schema.js`, `server/src/repositories/sale.repository.js`, `server/src/services/sale.service.js`, `server/src/controllers/sale.controller.js`, `server/src/routes/sale.routes.js`, `server/src/routes/index.js`, `server/tests/sales.test.js`, `server/README.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Validated `Idempotency-Key` (UUID) in `sale.schema.js` via `validate(saleIdempotencyHeaderSchema, 'headers')` so controllers read only `req.validated.*`, and stored `idempotency_key` on the `sale` record (documented in `docs/data-model.md`).
+  - Checked idempotency, product stock, customer status, `counters.bill_no` increment (`B-000001`), stock deduction, and inserts inside ONE `store.transaction()` so failed sales never waste a bill number, concurrent last-unit sales cannot oversell, and concurrent retries with the same `Idempotency-Key` create exactly one sale (`201` first, `200` on matching replay with sorted lines, `422` on payload mismatch).
+  - Copied `product.selling_price` into `sale_item.unit_price` and `product.latest_cost` into `sale_item.unit_cost` at sale time so later price or cost changes never alter past receipts or profit calculations.
+  - Made `amount_paid` optional (defaulting to full `total` for walk-in cash sales), rejected `amount_paid > total` (`400`), and required an active `customer_id` whenever `amount_paid < total` (credit sale). Left `payment_method` out because `docs/data-model.md` does not include it yet.
+- **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.

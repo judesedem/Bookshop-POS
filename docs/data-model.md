@@ -86,6 +86,7 @@ A product has at most one value per attribute.
 | sold_at | datetime |
 | customer_id | → customer, optional (empty for walk-in cash sales) |
 | amount_paid | paid at the time of sale |
+| idempotency_key | unique UUID from `Idempotency-Key` header (prevents duplicate sales on retries) |
 
 | Column | Notes |
 | --- | --- |
