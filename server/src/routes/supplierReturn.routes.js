@@ -1,0 +1,34 @@
+// Purpose: Define Express routes for /api/v1/supplier-returns with Zod 4 validation.
+// Returns are append-only (no PUT, PATCH, or DELETE); corrections use new records.
+
+import { Router } from 'express';
+import { createSupplierReturnController } from '../controllers/supplierReturn.controller.js';
+import { validate } from '../middleware/validate.js';
+import {
+  createSupplierReturnSchema,
+  listSupplierReturnsQuerySchema,
+  supplierReturnIdParamSchema,
+} from '../schemas/supplierReturn.schema.js';
+import { createSupplierReturnService } from '../services/supplierReturn.service.js';
+
+/**
+ * Create the Express router for supplier return endpoints.
+ *
+ * @param {import('../store/index.js').store} store - Data store instance injected from createApp().
+ * @returns {import('express').Router} Configured Express router for /supplier-returns.
+ */
+export function createSupplierReturnRouter(store) {
+  const router = Router();
+  const returnService = createSupplierReturnService(store);
+  const returnController = createSupplierReturnController(returnService);
+
+  router.post('/', validate(createSupplierReturnSchema, 'body'), returnController.create);
+  router.get('/', validate(listSupplierReturnsQuerySchema, 'query'), returnController.list);
+  router.get(
+    '/:return_id',
+    validate(supplierReturnIdParamSchema, 'params'),
+    returnController.getById,
+  );
+
+  return router;
+}

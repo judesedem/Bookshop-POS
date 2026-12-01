@@ -418,3 +418,14 @@ How to test it:
   - Added compact `pino-http` serializers (`req: { id, method, url, ip }`, `res: { statusCode }`, keeping `responseTime` and `Authorization` redaction) and logged healthy `GET /api/v1/health` checks at `debug` level so routine uptime pings do not flood info logs (failed health checks still log normally).
   - Exempted `GET /api/v1/health` from the general `/api/v1` rate limiter for hosting uptime probes, and set `skipSuccessfulRequests: true` on the login limiter so only failed login attempts count toward the 10-attempt lockout.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
+
+
+## 2026-12-01 — Stage 9: Supplier payments, supplier returns, and supplier balances
+
+- **Files created or changed:** `server/src/schemas/supplierPayment.schema.js`, `server/src/schemas/supplierReturn.schema.js`, `server/src/schemas/supplierBalance.schema.js`, `server/src/repositories/supplierBalance.repository.js`, `server/src/repositories/supplierPayment.repository.js`, `server/src/repositories/supplierReturn.repository.js`, `server/src/services/supplierBalance.service.js`, `server/src/services/supplierPayment.service.js`, `server/src/services/supplierReturn.service.js`, `server/src/controllers/supplierPayment.controller.js`, `server/src/controllers/supplierReturn.controller.js`, `server/src/controllers/supplierBalance.controller.js`, `server/src/routes/supplierPayment.routes.js`, `server/src/routes/supplierReturn.routes.js`, `server/src/routes/supplierBalance.routes.js`, `server/src/routes/index.js`, `server/tests/supplierMoney.test.js`, `server/README.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Followed `docs/data-model.md` as the source of truth: kept `supplier_return` single-product (`return_id`, `product_id`, `quantity`, `unit_cost`, `reason`, `returned_at`) with supplier derived from `product.supplier_id`, kept `payment_id` and `return_id` as PKs and route params, and made `reason` optional (trimmed, max 250 chars).
+  - Placed supplier balance calculation (`total_delivered - total_paid - total_returned`) in one reusable function `computeSupplierBalanceFromData()` inside `supplierBalance.service.js`, used both on `store.read` snapshots (for balance endpoints and future reports) and on `draft` inside `supplierPayment.service.js`'s transaction to prevent concurrent overpayments.
+  - Registered `GET /api/v1/suppliers/balances` before `GET /api/v1/suppliers/:supplier_id/balance` so `/balances` is never treated as a supplier ID.
+  - Kept payments and returns strictly append-only (no `PUT`, `PATCH`, or `DELETE`) and left `product.latest_cost` untouched on supplier returns.
+- **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.

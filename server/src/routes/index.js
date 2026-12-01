@@ -11,6 +11,9 @@ import { createProtectedAuthRouter, createPublicAuthRouter } from './auth.routes
 import { createBrandRouter } from './brand.routes.js';
 import { createDeliveryRouter } from './delivery.routes.js';
 import { createHealthRouter } from './health.routes.js';
+import { createSupplierBalanceRouter } from './supplierBalance.routes.js';
+import { createSupplierPaymentRouter } from './supplierPayment.routes.js';
+import { createSupplierReturnRouter } from './supplierReturn.routes.js';
 
 /**
  * Create the root v1 API router mounted at /api/v1.
@@ -50,6 +53,9 @@ export function createApiRouter({
   router.use('/auth', createProtectedAuthRouter({ authController }));
   router.use('/brands', createBrandRouter(store));
   router.use('/deliveries', createDeliveryRouter(store));
+  router.use('/supplier-payments', createSupplierPaymentRouter(store));
+  router.use('/supplier-returns', createSupplierReturnRouter(store));
+  router.use('/suppliers', createSupplierBalanceRouter(store));
 
   return router;
 }

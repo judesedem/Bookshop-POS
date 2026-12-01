@@ -1,0 +1,34 @@
+// Purpose: Define Express routes for /api/v1/supplier-payments with Zod 4 validation.
+// Payments are append-only (no PUT, PATCH, or DELETE); corrections use new records.
+
+import { Router } from 'express';
+import { createSupplierPaymentController } from '../controllers/supplierPayment.controller.js';
+import { validate } from '../middleware/validate.js';
+import {
+  createSupplierPaymentSchema,
+  listSupplierPaymentsQuerySchema,
+  supplierPaymentIdParamSchema,
+} from '../schemas/supplierPayment.schema.js';
+import { createSupplierPaymentService } from '../services/supplierPayment.service.js';
+
+/**
+ * Create the Express router for supplier payment endpoints.
+ *
+ * @param {import('../store/index.js').store} store - Data store instance injected from createApp().
+ * @returns {import('express').Router} Configured Express router for /supplier-payments.
+ */
+export function createSupplierPaymentRouter(store) {
+  const router = Router();
+  const paymentService = createSupplierPaymentService(store);
+  const paymentController = createSupplierPaymentController(paymentService);
+
+  router.post('/', validate(createSupplierPaymentSchema, 'body'), paymentController.create);
+  router.get('/', validate(listSupplierPaymentsQuerySchema, 'query'), paymentController.list);
+  router.get(
+    '/:payment_id',
+    validate(supplierPaymentIdParamSchema, 'params'),
+    paymentController.getById,
+  );
+
+  return router;
+}
