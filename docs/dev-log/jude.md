@@ -451,3 +451,14 @@ How to test it:
   - Included every customer (active or inactive) with a non-zero balance in `GET /api/v1/customers/balances` with an `active` boolean, and registered `/balances` before `/:customer_id/balance` so it is never swallowed as an ID.
   - Added a non-blocking `warnings: [{ code: 'CREDIT_LIMIT_EXCEEDED', message, credit_limit, balance_owed }]` response field to `POST /api/v1/sales` when a credit sale pushes a customer with a `credit_limit` over their limit, omitting `warnings` when none apply and on `200` idempotent replays.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
+
+
+## 2026-12-01 — Stage 12: Credit-limit 0 fix, sale returns, and stock adjustments
+
+- **Files created or changed:** `server/src/schemas/saleReturn.schema.js`, `server/src/repositories/saleReturn.repository.js`, `server/src/services/saleReturn.service.js`, `server/src/controllers/saleReturn.controller.js`, `server/src/routes/saleReturn.routes.js`, `server/src/schemas/stockAdjustment.schema.js`, `server/src/repositories/stockAdjustment.repository.js`, `server/src/services/stockAdjustment.service.js`, `server/src/controllers/stockAdjustment.controller.js`, `server/src/routes/stockAdjustment.routes.js`, `server/src/repositories/customerBalance.repository.js`, `server/src/services/customerBalance.service.js`, `server/src/services/customerPayment.service.js`, `server/src/services/sale.service.js`, `server/src/routes/index.js`, `server/tests/returnsAdjustments.test.js`, `server/README.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Verified explicit `null`/`undefined` checks for `credit_limit` in `sale.service.js` and `customerBalance.service.js` so `credit_limit === 0` warns on any credit balance > 0 while `null`/`undefined` never warns.
+  - Added `refund_total`, `credit_applied`, and `cash_refunded` to `sale_return` (approved and documented in `docs/data-model.md`) so the refund split is permanently recorded at return time and plugged `credit_applied` into the single `totalCreditReturns` hook in `computeCustomerBalanceFromData()`.
+  - Enforced cumulative return limits, restocking without touching `latest_cost`, and original `sale_item.unit_price` refunds inside ONE `store.transaction()`.
+  - Implemented `stock_adjustment` with signed non-zero integer `quantity`, strict reason enum (`"damaged" | "lost" | "stocktake"`), non-negative stock guard (`409`), and server-snapshotted `unit_cost = product.latest_cost`.
+- **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.

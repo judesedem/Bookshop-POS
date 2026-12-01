@@ -280,14 +280,20 @@ export function createSaleService(store) {
       saleRepository.insertSale(draft, saleRecord);
       saleRepository.insertSaleItems(draft, resolvedLines);
 
-      // Why: Credit limit is a non-blocking warning (Rule 6). Compute the post-sale balance
-      // on the draft only for credit sales where the customer has an explicit credit_limit.
+      // Why: Credit limit is a non-blocking warning (Rule 6). Use explicit null/undefined checks
+      // so credit_limit === 0 warns on any credit balance > 0, while null/undefined never warns.
       const warnings = [];
-      if (effectiveAmountPaid < total && customer && customer.credit_limit != null) {
+      if (
+        effectiveAmountPaid < total &&
+        customer &&
+        customer.credit_limit !== null &&
+        customer.credit_limit !== undefined
+      ) {
         const postSaleBalance = computeCustomerBalanceFromData(customer, {
           sales: draft.sale,
           saleItems: draft.sale_item,
           customerPayments: draft.customer_payment,
+          saleReturns: draft.sale_return,
         });
 
         if (postSaleBalance.over_limit) {

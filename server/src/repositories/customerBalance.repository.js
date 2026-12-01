@@ -31,6 +31,7 @@ export function createCustomerBalanceRepository(store) {
       sales: store.read('sale'),
       saleItems: store.read('sale_item'),
       customerPayments: store.read('customer_payment'),
+      saleReturns: store.read('sale_return'),
     };
   }
 

@@ -86,6 +86,7 @@ export function createCustomerPaymentService(store) {
         sales: draft.sale,
         saleItems: draft.sale_item,
         customerPayments: draft.customer_payment,
+        saleReturns: draft.sale_return,
       });
 
       if (amount > currentBalance.balance_owed) {

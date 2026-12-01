@@ -33,23 +33,31 @@ export function computeCustomerBalanceFromData(customer, data) {
 
   // Why: Fully paid sales have (saleTotal - amount_paid) === 0, so summing (saleTotal - amount_paid)
   // across the customer's sales naturally counts only the unpaid credit portion.
-  const totalCreditSales = data.sales
-    .filter((sale) => sale.customer_id === customerId)
-    .reduce((sum, sale) => {
-      const saleTotal = saleTotalsById.get(sale.sale_id) ?? 0;
-      return sum + (saleTotal - sale.amount_paid);
-    }, 0);
+  const customerSales = data.sales.filter((sale) => sale.customer_id === customerId);
+  const customerSaleIds = new Set(customerSales.map((sale) => sale.sale_id));
+
+  const totalCreditSales = customerSales.reduce((sum, sale) => {
+    const saleTotal = saleTotalsById.get(sale.sale_id) ?? 0;
+    return sum + (saleTotal - sale.amount_paid);
+  }, 0);
 
   const totalPaid = data.customerPayments
     .filter((payment) => payment.customer_id === customerId)
     .reduce((sum, payment) => sum + payment.amount, 0);
 
-  // Why: Stage 12 will add customer returns (sale_return); plugging refunds on credit sales
-  // into this single line updates balances, payments, credit warnings, and reports together.
-  const totalCreditReturns = 0;
+  // Why: Each sale_return stores credit_applied (the portion of the refund that reduced this
+  // customer's debt at return time, capped so balance_owed never goes below 0).
+  const totalCreditReturns = (data.saleReturns ?? [])
+    .filter((record) => customerSaleIds.has(record.sale_id))
+    .reduce((sum, record) => sum + (record.credit_applied ?? 0), 0);
 
   const balanceOwed = totalCreditSales - totalPaid - totalCreditReturns;
-  const creditLimit = customer.credit_limit ?? null;
+  // Why: Explicit null/undefined check so credit_limit === 0 means "no credit allowed"
+  // (any balance > 0 is over_limit), while null/undefined means "no limit".
+  const creditLimit =
+    customer.credit_limit === null || customer.credit_limit === undefined
+      ? null
+      : customer.credit_limit;
   const overLimit = creditLimit !== null && balanceOwed > creditLimit;
 
   return {
