@@ -23,9 +23,9 @@ Requests flow strictly in one direction:
 `routes -> controllers -> services -> repositories -> store`
 
 - `src/errors/` — `AppError(status, code, message)` for expected HTTP errors.
-- `src/utils/` — Shared helpers: `generateId()` (`id.js`) and `logger` (`logger.js`).
+- `src/utils/` — Shared helpers: `generateId()` (`id.js`), `logger` (`logger.js`), UTC date helpers (`dates.js`), and `paginate()` (`pagination.js`). **Always reuse `utils/dates.js` and `utils/pagination.js` — never write local copies.**
 - `src/middleware/` — `validate()` (Zod 4), `notFound`, and central `errorHandler`.
-- `src/schemas/` — Zod 4 schemas for body, query, and route params.
+- `src/schemas/` — Zod 4 schemas for body, query, and route params (reuse `date.schema.js` for date fields).
 - `src/repositories/` — Data access only (`store.read` and `draft` mutations). No business rules, no `AppError`.
 - `src/services/` — Business rules, transactions, uniqueness checks, `generateId()`, and `AppError`.
 - `src/controllers/` — Thin HTTP handlers: read `req.validated.*`, call the service, send `{ data }`.
@@ -41,9 +41,9 @@ Requests flow strictly in one direction:
 - Primary keys: `<table>_id` (for example `brand_id`, `supplier_id`).
 - Success response: `{ "data": ... }` (`200` for GET/PATCH, `201` for POST).
 - Error response: `{ "error": { "code": "...", "message": "..." } }` via `AppError` and `errorHandler`.
-- Allowed status codes: `200`, `201`, `400`, `401`, `404`, `409`, `429`, `500`.
+- Allowed status codes: `200`, `201`, `400`, `401`, `404`, `409`, `422` (`UNPROCESSABLE_ENTITY`), `429`, `500`.
 - Use `PATCH /:id` for partial updates. **No `DELETE` routes** — deactivate records with `active: false`.
-- Dates are ISO strings in UTC.
+- Dates are ISO strings in UTC. Client-supplied record timestamps (`sold_at`, `delivered_at`, `paid_at`, `returned_at`, `adjusted_at`) more than 5 minutes in the future are rejected with `400 VALIDATION_ERROR` (via `pastOrPresentIsoDateSchema` in `src/schemas/date.schema.js`); omitted dates default to now.
 - Authentication is applied once in `src/routes/index.js`: every new route mounted under `/api/v1` is protected automatically (no need to add `requireAuth` per route).
 
 ## 4. Store Rules (Most Important)
@@ -113,7 +113,8 @@ Append an entry to `docs/dev-log/<your-name>.md` after every task using this tem
 
 - Branch from `dev` and name it `feature/<your-name>-<task>`.
 - Keep pull requests small and focused on one task.
-- Never commit `.env` or `data/`.
+- Never commit `.env`, `data/`, or `backups/`.
+- GitHub Actions in `.github/workflows/ci.yml` are pinned to 40-char commit SHAs and kept up to date by `.github/dependabot.yml` (do not unpin them).
 - Describe what the PR does and how you tested it.
 - Wait for Jude's review before merging.
 

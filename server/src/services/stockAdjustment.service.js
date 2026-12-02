@@ -3,37 +3,9 @@
 
 import { AppError } from '../errors/AppError.js';
 import { createStockAdjustmentRepository } from '../repositories/stockAdjustment.repository.js';
+import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
-
-const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * Convert an ISO date or UTC datetime string to a comparable UTC timestamp in milliseconds.
- *
- * @param {string} isoString - ISO date (YYYY-MM-DD) or full ISO datetime string.
- * @param {'start' | 'end'} [boundary='start'] - For date-only strings, use start or end of UTC day.
- * @returns {number} Milliseconds since Unix epoch.
- */
-function toUtcTimestamp(isoString, boundary = 'start') {
-  if (DATE_ONLY_PATTERN.test(isoString)) {
-    const suffix = boundary === 'end' ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
-    return Date.parse(`${isoString}${suffix}`);
-  }
-  return Date.parse(isoString);
-}
-
-/**
- * Normalize an optional adjusted_at input into a UTC ISO string (defaulting to now).
- *
- * @param {string | undefined} rawDate - Optional ISO date or datetime from the request.
- * @returns {string} UTC ISO datetime string.
- */
-function normalizeAdjustedAt(rawDate) {
-  if (!rawDate) {
-    return new Date().toISOString();
-  }
-  return new Date(toUtcTimestamp(rawDate, 'start')).toISOString();
-}
+import { paginate } from '../utils/pagination.js';
 
 /**
  * Create the stock adjustment service bound to a store instance.
@@ -75,7 +47,7 @@ export function createStockAdjustmentService(store) {
    */
   async function createStockAdjustment({ product_id, quantity, reason, adjusted_at }) {
     const adjustmentId = generateId();
-    const adjustedAt = normalizeAdjustedAt(adjusted_at);
+    const adjustedAt = normalizeToUtcIso(adjusted_at);
 
     // Why: Checking stock and applying the signed delta inside ONE transaction guarantees
     // concurrent negative adjustments can never push product.quantity below 0.
@@ -157,19 +129,7 @@ export function createStockAdjustmentService(store) {
       })
       .map(({ record }) => record);
 
-    const total = filtered.length;
-    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
-    const offset = (page - 1) * limit;
-
-    return {
-      data: filtered.slice(offset, offset + limit),
-      meta: {
-        page,
-        limit,
-        total,
-        total_pages: totalPages,
-      },
-    };
+    return paginate(filtered, { page, limit });
   }
 
   /**

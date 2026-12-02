@@ -2,10 +2,7 @@
 // Rejects client-supplied prices, totals, bill_no, or unknown fields so the server owns all pricing.
 
 import { z } from 'zod';
-
-const isoDateOrDatetimeSchema = z.union([z.iso.datetime(), z.iso.date()], {
-  error: 'must be a valid ISO date (YYYY-MM-DD) or UTC datetime string',
-});
+import { isoDateOrDatetimeSchema, pastOrPresentIsoDateSchema } from './date.schema.js';
 
 /**
  * Parse a query-string integer with a default value and optional upper bound.
@@ -59,7 +56,7 @@ export const createSaleSchema = z.strictObject({
     .int({ error: 'amount_paid must be a whole number of pesewas' })
     .min(0, { error: 'amount_paid must be 0 or greater' })
     .optional(),
-  sold_at: isoDateOrDatetimeSchema.optional(),
+  sold_at: pastOrPresentIsoDateSchema.optional(),
   lines: z
     .array(saleLineSchema, { error: 'lines must be an array of sale items' })
     .min(1, { error: 'lines must contain at least one item' }),

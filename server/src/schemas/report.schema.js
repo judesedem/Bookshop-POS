@@ -3,10 +3,7 @@
 
 import { z } from 'zod';
 import { MAX_REPORT_RANGE_MS, toUtcTimestamp } from '../utils/dates.js';
-
-const isoDateOrDatetimeSchema = z.union([z.iso.datetime(), z.iso.date()], {
-  error: 'must be a valid ISO date (YYYY-MM-DD) or UTC datetime string',
-});
+import { isoDateOrDatetimeSchema } from './date.schema.js';
 
 /**
  * Parse a query-string integer with a default value and optional upper bound.

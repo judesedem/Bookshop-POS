@@ -10,11 +10,21 @@ on:
       - main
       - dev
 
+# Why: Least-privilege token so CI can only read repository contents.
+permissions:
+  contents: read
+
+# Why: Cancel older runs on the same branch/PR when new commits are pushed.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   server-checks:
     # Clear job name so it can be selected as a required status check in GitHub branch protection.
     name: Server CI (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     defaults:
       run:
@@ -28,10 +38,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        # Why: Pin to a verified 40-char commit SHA and disable credential persistence for supply-chain safety.
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'

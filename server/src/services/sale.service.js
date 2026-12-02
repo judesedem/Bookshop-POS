@@ -3,38 +3,10 @@
 
 import { AppError } from '../errors/AppError.js';
 import { createSaleRepository } from '../repositories/sale.repository.js';
+import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
+import { paginate } from '../utils/pagination.js';
 import { computeCustomerBalanceFromData } from './customerBalance.service.js';
-
-const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * Convert an ISO date or UTC datetime string to a comparable UTC timestamp in milliseconds.
- *
- * @param {string} isoString - ISO date (YYYY-MM-DD) or full ISO datetime string.
- * @param {'start' | 'end'} [boundary='start'] - For date-only strings, use start or end of UTC day.
- * @returns {number} Milliseconds since Unix epoch.
- */
-function toUtcTimestamp(isoString, boundary = 'start') {
-  if (DATE_ONLY_PATTERN.test(isoString)) {
-    const suffix = boundary === 'end' ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
-    return Date.parse(`${isoString}${suffix}`);
-  }
-  return Date.parse(isoString);
-}
-
-/**
- * Normalize an optional sold_at input into a UTC ISO string (defaulting to now).
- *
- * @param {string | undefined} rawDate - Optional ISO date or datetime from the request.
- * @returns {string} UTC ISO datetime string.
- */
-function normalizeSoldAt(rawDate) {
-  if (!rawDate) {
-    return new Date().toISOString();
-  }
-  return new Date(toUtcTimestamp(rawDate, 'start')).toISOString();
-}
 
 /**
  * Attach line_total to each sale item and compute the bill total in integer pesewas.
@@ -99,7 +71,7 @@ function isMatchingIdempotentPayload(incoming, existingSale, existingItems) {
 
   if (
     incoming.sold_at !== undefined &&
-    normalizeSoldAt(incoming.sold_at) !== existingSale.sold_at
+    normalizeToUtcIso(incoming.sold_at) !== existingSale.sold_at
   ) {
     return false;
   }
@@ -164,7 +136,7 @@ export function createSaleService(store) {
   async function createSale(idempotencyKey, input) {
     const { customer_id, amount_paid, sold_at, lines } = input;
     const saleId = generateId();
-    const soldAt = normalizeSoldAt(sold_at);
+    const soldAt = normalizeToUtcIso(sold_at);
 
     // Why: Running the idempotency check, stock check, counter increment, stock deduction,
     // and sale insert in ONE transaction guarantees: (1) retries never double-sell,
@@ -337,16 +309,10 @@ export function createSaleService(store) {
     const normalizedBillNo = bill_no ? bill_no.toLowerCase() : null;
 
     const allSales = saleRepository.listSales();
-    const allItems = saleRepository.listSaleItems();
 
-    const itemsBySale = new Map();
-    for (const item of allItems) {
-      const bucket = itemsBySale.get(item.sale_id) ?? [];
-      bucket.push(item);
-      itemsBySale.set(item.sale_id, bucket);
-    }
-
-    const filtered = allSales
+    // Why: Filter, sort, and paginate raw sale headers first so we only format lines and
+    // compute totals for the sales on the requested page.
+    const sorted = allSales
       .map((sale, index) => ({ sale, index }))
       .filter(({ sale }) => {
         if (customer_id && sale.customer_id !== customer_id) {
@@ -370,20 +336,26 @@ export function createSaleService(store) {
           toUtcTimestamp(b.sale.sold_at, 'start') - toUtcTimestamp(a.sale.sold_at, 'start');
         return diff !== 0 ? diff : b.index - a.index;
       })
-      .map(({ sale }) => formatSaleResponse(sale, itemsBySale.get(sale.sale_id) ?? []));
+      .map(({ sale }) => sale);
 
-    const total = filtered.length;
-    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
-    const offset = (page - 1) * limit;
+    const paged = paginate(sorted, { page, limit });
+    const pageSaleIds = new Set(paged.data.map((sale) => sale.sale_id));
+
+    const itemsBySale = new Map();
+    if (pageSaleIds.size > 0) {
+      for (const item of saleRepository.listSaleItems()) {
+        if (!pageSaleIds.has(item.sale_id)) {
+          continue;
+        }
+        const bucket = itemsBySale.get(item.sale_id) ?? [];
+        bucket.push(item);
+        itemsBySale.set(item.sale_id, bucket);
+      }
+    }
 
     return {
-      data: filtered.slice(offset, offset + limit),
-      meta: {
-        page,
-        limit,
-        total,
-        total_pages: totalPages,
-      },
+      data: paged.data.map((sale) => formatSaleResponse(sale, itemsBySale.get(sale.sale_id) ?? [])),
+      meta: paged.meta,
     };
   }
 

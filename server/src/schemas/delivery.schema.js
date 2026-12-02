@@ -2,10 +2,7 @@
 // Enforces integer pesewas, positive integer quantities, ISO UTC dates, and strict object shapes.
 
 import { z } from 'zod';
-
-const isoDateOrDatetimeSchema = z.union([z.iso.datetime(), z.iso.date()], {
-  error: 'must be a valid ISO date (YYYY-MM-DD) or UTC datetime string',
-});
+import { isoDateOrDatetimeSchema, pastOrPresentIsoDateSchema } from './date.schema.js';
 
 const deliveryLineSchema = z.strictObject({
   product_id: z.uuid({ error: 'product_id must be a valid UUID' }),
@@ -25,7 +22,7 @@ const deliveryLineSchema = z.strictObject({
 // always calculated safely on the server.
 export const createDeliverySchema = z.strictObject({
   supplier_id: z.uuid({ error: 'supplier_id must be a valid UUID' }),
-  delivered_at: isoDateOrDatetimeSchema.optional(),
+  delivered_at: pastOrPresentIsoDateSchema.optional(),
   lines: z
     .array(deliveryLineSchema, { error: 'lines must be an array of delivery items' })
     .min(1, { error: 'lines must contain at least one item' }),

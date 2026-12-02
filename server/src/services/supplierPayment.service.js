@@ -3,38 +3,10 @@
 
 import { AppError } from '../errors/AppError.js';
 import { createSupplierPaymentRepository } from '../repositories/supplierPayment.repository.js';
+import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
+import { paginate } from '../utils/pagination.js';
 import { computeSupplierBalanceFromData } from './supplierBalance.service.js';
-
-const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * Convert an ISO date or UTC datetime string to a comparable UTC timestamp in milliseconds.
- *
- * @param {string} isoString - ISO date (YYYY-MM-DD) or full ISO datetime string.
- * @param {'start' | 'end'} [boundary='start'] - For date-only strings, use start or end of UTC day.
- * @returns {number} Milliseconds since Unix epoch.
- */
-function toUtcTimestamp(isoString, boundary = 'start') {
-  if (DATE_ONLY_PATTERN.test(isoString)) {
-    const suffix = boundary === 'end' ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
-    return Date.parse(`${isoString}${suffix}`);
-  }
-  return Date.parse(isoString);
-}
-
-/**
- * Normalize an optional paid_at input into a UTC ISO string (defaulting to now).
- *
- * @param {string | undefined} rawDate - Optional ISO date or datetime from the request.
- * @returns {string} UTC ISO datetime string.
- */
-function normalizePaidAt(rawDate) {
-  if (!rawDate) {
-    return new Date().toISOString();
-  }
-  return new Date(toUtcTimestamp(rawDate, 'start')).toISOString();
-}
 
 /**
  * Create the supplier payment service bound to a store instance.
@@ -71,7 +43,7 @@ export function createSupplierPaymentService(store) {
    */
   async function createSupplierPayment({ supplier_id, amount, paid_at, note }) {
     const paymentId = generateId();
-    const paidAt = normalizePaidAt(paid_at);
+    const paidAt = normalizeToUtcIso(paid_at);
 
     // Why: Checking the supplier's balance inside the same transaction as inserting the payment
     // prevents two simultaneous payments from both seeing the old balance and overpaying.
@@ -154,19 +126,7 @@ export function createSupplierPaymentService(store) {
       })
       .map(({ payment }) => payment);
 
-    const total = filtered.length;
-    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
-    const offset = (page - 1) * limit;
-
-    return {
-      data: filtered.slice(offset, offset + limit),
-      meta: {
-        page,
-        limit,
-        total,
-        total_pages: totalPages,
-      },
-    };
+    return paginate(filtered, { page, limit });
   }
 
   /**
