@@ -82,6 +82,26 @@ curl -i -X POST http://localhost:3000/api/v1/sales \
 - `POST /api/v1/stock-adjustments` — Record a signed non-zero stock adjustment (`product_id`, signed non-zero integer `quantity`, `reason` in `"damaged" | "lost" | "stocktake"`, optional `adjusted_at`). Snapshots `product.latest_cost` into `unit_cost`, refuses any adjustment that would make stock negative (`409`), and never changes `latest_cost`. Append-only.
 - `GET /api/v1/stock-adjustments` & `GET /api/v1/stock-adjustments/:adjustment_id` — List adjustments newest first (filters `product_id`, `from`, `to`; same pagination) or fetch one (`404` if missing).
 
+### Reports (read-only, integer pesewas)
+
+All report endpoints are `GET`-only and read one consistent in-memory snapshot without modifying data. Period parameters `from` and `to` accept ISO dates (`YYYY-MM-DD`) or UTC datetimes; date-only `to` values are inclusive through `23:59:59.999Z`. Because Ghana is UTC+0, UTC days match local shop days.
+
+- **Revenue & profit definitions:** `net_sales = gross_sales - returns_total`; `cost_of_goods` uses the original `sale_item.unit_cost` snapshot (and subtracts returned quantity × that original `unit_cost`, never current `latest_cost`); `gross_profit = net_sales - cost_of_goods`. _Note: profit is approximate when supplier prices change, because older stock is treated as costing the newest price._
+- **Cash movement definitions:** `net_cash_in = cash_from_sales + customer_payments_received - cash_refunded`; `supplier_payments_made` is reported separately.
+- `GET /api/v1/reports/sales-summary?from=&to=&group_by=day|month` — Period totals and gap-free day/month buckets (max 366-day range; `from` and `to` required).
+- `GET /api/v1/reports/top-products?from=&to=&limit=&sort_by=quantity|revenue|profit` — Ranked products net of returns (`limit` default `10`, max `100`; default `sort_by=quantity`).
+- `GET /api/v1/reports/stock-value` — `{ total_units, total_stock_value, product_count }` over active products using `quantity × latest_cost`.
+- `GET /api/v1/reports/low-stock?page=&limit=` — Paginated active products with `quantity <= low_stock_level`, sorted by `quantity` ascending then `name` (default `20`, max `100`).
+- `GET /api/v1/reports/debts` — `{ suppliers: { total_owed, count }, customers: { total_owed, count } }` summing only positive balances (active or inactive).
+- `GET /api/v1/reports/dashboard` — Home-screen summary combining today's UTC sales/profit/cash, `low_stock_count`, `stock_value`, and positive `debts`.
+
+Example `GET /api/v1/reports/sales-summary`:
+
+```bash
+curl -i "http://localhost:3000/api/v1/reports/sales-summary?from=2026-11-01&to=2026-11-30&group_by=day" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
 ## Environment variables
 
 - `PORT`: the port that the Express app listens on. Default value is `3000`.

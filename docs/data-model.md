@@ -192,7 +192,7 @@ Refund = quantity × the line's `unit_price`. Stock goes back; `latest_cost` is 
 - Credit to other book sellers and the profit share (terms to be defined)
 - Storage: JSON file or a database (check with the lecturer)
 - Login for the shopkeeper
-- Payment method (cash or mobile money)
+- Payment method (cash or mobile money)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         
 - Expenses (profit is before expenses for now)
 - Book swaps and discounts
 - Request IDs to stop duplicate sales, and a write queue

@@ -462,3 +462,14 @@ How to test it:
   - Enforced cumulative return limits, restocking without touching `latest_cost`, and original `sale_item.unit_price` refunds inside ONE `store.transaction()`.
   - Implemented `stock_adjustment` with signed non-zero integer `quantity`, strict reason enum (`"damaged" | "lost" | "stocktake"`), non-negative stock guard (`409`), and server-snapshotted `unit_cost = product.latest_cost`.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
+
+
+## 2026-12-01 — Stage 13: Read-only reports and dashboard
+
+- **Files created or changed:** `server/src/utils/dates.js`, `server/src/schemas/report.schema.js`, `server/src/repositories/report.repository.js`, `server/src/services/report.service.js`, `server/src/controllers/report.controller.js`, `server/src/routes/report.routes.js`, `server/src/routes/index.js`, `server/tests/reports.test.js`, `server/README.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Added a shared UTC date helper (`src/utils/dates.js`) for inclusive UTC day/month boundaries and gap-free period bucketing (Ghana is UTC+0, so UTC days match local days).
+  - Kept all 6 report endpoints strictly read-only (`GET` only, single synchronous `reportRepository.readSnapshot()` per request) and built single-pass Map lookups for `sale_item` rows so cost scales linearly.
+  - Reused `computeSupplierBalanceFromData()` and `computeCustomerBalanceFromData()` inside `computeDebts()` (summing only positive balances across active and inactive accounts) and composed `computeDashboard()` directly from the other pure report functions.
+  - Kept every monetary figure in integer pesewas with no floats, and exported all pure report calculation functions for direct unit testing alongside Supertest HTTP tests.
+- **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
