@@ -2,10 +2,7 @@
 // Enforces signed non-zero integer quantity, strict reason enum from docs/data-model.md, and strict objects.
 
 import { z } from 'zod';
-
-const isoDateOrDatetimeSchema = z.union([z.iso.datetime(), z.iso.date()], {
-  error: 'must be a valid ISO date (YYYY-MM-DD) or UTC datetime string',
-});
+import { isoDateOrDatetimeSchema, pastOrPresentIsoDateSchema } from './date.schema.js';
 
 /**
  * Parse a query-string integer with a default value and optional upper bound.
@@ -47,7 +44,7 @@ export const createStockAdjustmentSchema = z.strictObject({
   reason: z.enum(['damaged', 'lost', 'stocktake'], {
     error: 'reason must be damaged, lost, or stocktake',
   }),
-  adjusted_at: isoDateOrDatetimeSchema.optional(),
+  adjusted_at: pastOrPresentIsoDateSchema.optional(),
 });
 
 export const stockAdjustmentIdParamSchema = z.strictObject({

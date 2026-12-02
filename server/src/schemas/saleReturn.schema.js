@@ -2,10 +2,7 @@
 // Rejects client-supplied prices or refund amounts so the server always uses the original sale_item price.
 
 import { z } from 'zod';
-
-const isoDateOrDatetimeSchema = z.union([z.iso.datetime(), z.iso.date()], {
-  error: 'must be a valid ISO date (YYYY-MM-DD) or UTC datetime string',
-});
+import { isoDateOrDatetimeSchema, pastOrPresentIsoDateSchema } from './date.schema.js';
 
 /**
  * Parse a query-string integer with a default value and optional upper bound.
@@ -50,7 +47,7 @@ export const createSaleReturnSchema = z.strictObject({
     .trim()
     .min(1, { error: 'reason is required' })
     .max(250, { error: 'reason must be at most 250 characters' }),
-  returned_at: isoDateOrDatetimeSchema.optional(),
+  returned_at: pastOrPresentIsoDateSchema.optional(),
 });
 
 export const saleReturnIdParamSchema = z.strictObject({

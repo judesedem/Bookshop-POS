@@ -3,37 +3,9 @@
 
 import { AppError } from '../errors/AppError.js';
 import { createSupplierReturnRepository } from '../repositories/supplierReturn.repository.js';
+import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
-
-const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * Convert an ISO date or UTC datetime string to a comparable UTC timestamp in milliseconds.
- *
- * @param {string} isoString - ISO date (YYYY-MM-DD) or full ISO datetime string.
- * @param {'start' | 'end'} [boundary='start'] - For date-only strings, use start or end of UTC day.
- * @returns {number} Milliseconds since Unix epoch.
- */
-function toUtcTimestamp(isoString, boundary = 'start') {
-  if (DATE_ONLY_PATTERN.test(isoString)) {
-    const suffix = boundary === 'end' ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
-    return Date.parse(`${isoString}${suffix}`);
-  }
-  return Date.parse(isoString);
-}
-
-/**
- * Normalize an optional returned_at input into a UTC ISO string (defaulting to now).
- *
- * @param {string | undefined} rawDate - Optional ISO date or datetime from the request.
- * @returns {string} UTC ISO datetime string.
- */
-function normalizeReturnedAt(rawDate) {
-  if (!rawDate) {
-    return new Date().toISOString();
-  }
-  return new Date(toUtcTimestamp(rawDate, 'start')).toISOString();
-}
+import { paginate } from '../utils/pagination.js';
 
 /**
  * Attach derived supplier_id and server-computed total (pesewas) to a stored supplier_return record.
@@ -101,7 +73,7 @@ export function createSupplierReturnService(store) {
    */
   async function createSupplierReturn({ product_id, quantity, unit_cost, reason, returned_at }) {
     const returnId = generateId();
-    const returnedAt = normalizeReturnedAt(returned_at);
+    const returnedAt = normalizeToUtcIso(returned_at);
 
     // Why: Checking product stock, verifying the supplier is active, decreasing stock, and
     // saving the return inside ONE transaction guarantees stock can never drop below 0.
@@ -201,21 +173,15 @@ export function createSupplierReturnService(store) {
           toUtcTimestamp(b.record.returned_at, 'start') -
           toUtcTimestamp(a.record.returned_at, 'start');
         return diff !== 0 ? diff : b.index - a.index;
-      })
-      .map(({ record, supplierId }) => formatReturnResponse(record, supplierId));
+      });
 
-    const total = filtered.length;
-    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
-    const offset = (page - 1) * limit;
+    // Why: Slice to the requested page before formatting response objects so we never
+    // compute derived fields for rows outside the current page.
+    const paged = paginate(filtered, { page, limit });
 
     return {
-      data: filtered.slice(offset, offset + limit),
-      meta: {
-        page,
-        limit,
-        total,
-        total_pages: totalPages,
-      },
+      data: paged.data.map(({ record, supplierId }) => formatReturnResponse(record, supplierId)),
+      meta: paged.meta,
     };
   }
 

@@ -2,10 +2,7 @@
 // Follows docs/data-model.md single-product supplier_return fields with strict validation.
 
 import { z } from 'zod';
-
-const isoDateOrDatetimeSchema = z.union([z.iso.datetime(), z.iso.date()], {
-  error: 'must be a valid ISO date (YYYY-MM-DD) or UTC datetime string',
-});
+import { isoDateOrDatetimeSchema, pastOrPresentIsoDateSchema } from './date.schema.js';
 
 /**
  * Parse a query-string integer with a default value and optional upper bound.
@@ -53,7 +50,7 @@ export const createSupplierReturnSchema = z.strictObject({
     .trim()
     .max(250, { error: 'reason must be at most 250 characters' })
     .optional(),
-  returned_at: isoDateOrDatetimeSchema.optional(),
+  returned_at: pastOrPresentIsoDateSchema.optional(),
 });
 
 export const supplierReturnIdParamSchema = z.strictObject({

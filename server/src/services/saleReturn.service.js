@@ -3,38 +3,10 @@
 
 import { AppError } from '../errors/AppError.js';
 import { createSaleReturnRepository } from '../repositories/saleReturn.repository.js';
+import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
+import { paginate } from '../utils/pagination.js';
 import { computeCustomerBalanceFromData } from './customerBalance.service.js';
-
-const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * Convert an ISO date or UTC datetime string to a comparable UTC timestamp in milliseconds.
- *
- * @param {string} isoString - ISO date (YYYY-MM-DD) or full ISO datetime string.
- * @param {'start' | 'end'} [boundary='start'] - For date-only strings, use start or end of UTC day.
- * @returns {number} Milliseconds since Unix epoch.
- */
-function toUtcTimestamp(isoString, boundary = 'start') {
-  if (DATE_ONLY_PATTERN.test(isoString)) {
-    const suffix = boundary === 'end' ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
-    return Date.parse(`${isoString}${suffix}`);
-  }
-  return Date.parse(isoString);
-}
-
-/**
- * Normalize an optional returned_at input into a UTC ISO string (defaulting to now).
- *
- * @param {string | undefined} rawDate - Optional ISO date or datetime from the request.
- * @returns {string} UTC ISO datetime string.
- */
-function normalizeReturnedAt(rawDate) {
-  if (!rawDate) {
-    return new Date().toISOString();
-  }
-  return new Date(toUtcTimestamp(rawDate, 'start')).toISOString();
-}
 
 /**
  * Create the sale return service bound to a store instance.
@@ -80,7 +52,7 @@ export function createSaleReturnService(store) {
    */
   async function createSaleReturn({ sale_id, product_id, quantity, reason, returned_at }) {
     const returnId = generateId();
-    const returnedAt = normalizeReturnedAt(returned_at);
+    const returnedAt = normalizeToUtcIso(returned_at);
 
     // Why: Checking already-returned quantities, computing the credit/cash split, restocking,
     // and saving the return inside ONE transaction prevents concurrent over-returns.
@@ -211,19 +183,7 @@ export function createSaleReturnService(store) {
       })
       .map(({ record }) => record);
 
-    const total = filtered.length;
-    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
-    const offset = (page - 1) * limit;
-
-    return {
-      data: filtered.slice(offset, offset + limit),
-      meta: {
-        page,
-        limit,
-        total,
-        total_pages: totalPages,
-      },
-    };
+    return paginate(filtered, { page, limit });
   }
 
   /**

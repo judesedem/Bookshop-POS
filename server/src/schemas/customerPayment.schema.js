@@ -2,10 +2,7 @@
 // Enforces positive integer pesewas for amount, ISO UTC dates, and strict object shapes.
 
 import { z } from 'zod';
-
-const isoDateOrDatetimeSchema = z.union([z.iso.datetime(), z.iso.date()], {
-  error: 'must be a valid ISO date (YYYY-MM-DD) or UTC datetime string',
-});
+import { isoDateOrDatetimeSchema, pastOrPresentIsoDateSchema } from './date.schema.js';
 
 /**
  * Parse a query-string integer with a default value and optional upper bound.
@@ -44,7 +41,7 @@ export const createCustomerPaymentSchema = z.strictObject({
     .number({ error: 'amount must be a number' })
     .int({ error: 'amount must be a whole number of pesewas' })
     .min(1, { error: 'amount must be at least 1 pesewa' }),
-  paid_at: isoDateOrDatetimeSchema.optional(),
+  paid_at: pastOrPresentIsoDateSchema.optional(),
   note: z
     .string({ error: 'note must be a string' })
     .trim()

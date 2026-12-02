@@ -26,6 +26,7 @@ npm run dev
 - `npm run format` — Format files with Prettier.
 - `npm run format:check` — Verify formatting without changing files (used in CI).
 - `npm run seed` — Populate sample data (refuses if data already exists unless you pass `npm run seed -- --force`).
+- `npm run backup` — Copy the active data file (`DATA_FILE`, default `data/db.json`) to a validated, timestamped file in `server/backups/` and keep only the newest 14 backups.
 - `npm run hash-password -- "<password>"` — Print a `scrypt` password hash for `SHOP_PASSWORD_HASH`.
 
 ## Pre-commit hook
@@ -35,6 +36,8 @@ Running `npm install` inside `server/` automatically installs the Husky pre-comm
 ## API
 
 All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login` require `Authorization: Bearer <token>`.
+
+**Timestamp rule:** Client-supplied record timestamps (`delivered_at`, `sold_at`, `paid_at`, `returned_at`, `adjusted_at`) more than 5 minutes in the future are rejected with `400 VALIDATION_ERROR`. Omitting the timestamp defaults to the current server UTC time; past dates are allowed.
 
 ### Deliveries (stock in from suppliers)
 
@@ -132,7 +135,29 @@ curl -i "http://localhost:3000/api/v1/reports/sales-summary?from=2026-11-01&to=2
 - **JSON data file backups:** Storage is a single local JSON file (`data/db.json`); back it up regularly because there is no built-in replication or point-in-time recovery.
 - **HTTPS required in deployment:** Always deploy behind HTTPS so passwords and Bearer tokens are never sent in plain text over the network.
 
+## Backup & restore
+
+The server stores all shop data in one JSON file (`DATA_FILE`, default `server/data/db.json`).
+
+**Create a backup:**
+
+```bash
+cd server
+npm run backup
+```
+
+This copies the active data file to `server/backups/db-YYYY-MM-DDTHH-MM-SSZ.json`, verifies that the copy parses as valid JSON, and keeps only the newest 14 backups (older backups inside `server/backups/` are deleted automatically). `server/backups/` is git-ignored.
+
+**Restore from a backup:**
+
+1. Stop the running server so no writes happen during restore.
+2. Copy the chosen backup file over `server/data/db.json` (or your configured `DATA_FILE` path):
+   ```bash
+   cp server/backups/db-2026-12-02T10-15-00Z.json server/data/db.json
+   ```
+3. Start the server again (`npm start` or `npm run dev`).
+
 ## Notes
 
 - Use `node --watch` during active development so the server restarts automatically when files change.
-- Keep `.env` local and never commit secrets or `data/`.
+- Keep `.env` local and never commit secrets, `data/`, or `backups/`.

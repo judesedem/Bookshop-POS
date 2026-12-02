@@ -8,6 +8,7 @@ import {
   toUtcMonthString,
   toUtcTimestamp,
 } from '../utils/dates.js';
+import { paginate } from '../utils/pagination.js';
 import { computeCustomerBalanceFromData } from './customerBalance.service.js';
 import { computeSupplierBalanceFromData } from './supplierBalance.service.js';
 
@@ -349,27 +350,20 @@ export function computeLowStock(snapshot, { page = 1, limit = 20 } = {}) {
         return nameDiff;
       }
       return a.product_id.localeCompare(b.product_id);
-    })
-    .map((product) => ({
+    });
+
+  // Why: Paginate raw product records before shaping response objects so we only format the current page.
+  const paged = paginate(lowStock, { page, limit });
+
+  return {
+    data: paged.data.map((product) => ({
       product_id: product.product_id,
       name: product.name,
       quantity: product.quantity,
       low_stock_level: product.low_stock_level,
       supplier_id: product.supplier_id,
-    }));
-
-  const total = lowStock.length;
-  const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
-  const offset = (page - 1) * limit;
-
-  return {
-    data: lowStock.slice(offset, offset + limit),
-    meta: {
-      page,
-      limit,
-      total,
-      total_pages: totalPages,
-    },
+    })),
+    meta: paged.meta,
   };
 }
 
