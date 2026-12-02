@@ -13,6 +13,7 @@ import { createCustomerBalanceRouter } from './customerBalance.routes.js';
 import { createCustomerPaymentRouter } from './customerPayment.routes.js';
 import { createDeliveryRouter } from './delivery.routes.js';
 import { createHealthRouter } from './health.routes.js';
+import { createReportRouter } from './report.routes.js';
 import { createSaleRouter } from './sale.routes.js';
 import { createSaleReturnRouter } from './saleReturn.routes.js';
 import { createStockAdjustmentRouter } from './stockAdjustment.routes.js';
@@ -62,6 +63,7 @@ export function createApiRouter({
   // is matched before /:customer_id.
   router.use('/customers', createCustomerBalanceRouter(store));
   router.use('/deliveries', createDeliveryRouter(store));
+  router.use('/reports', createReportRouter(store));
   router.use('/sale-returns', createSaleReturnRouter(store));
   router.use('/sales', createSaleRouter(store));
   router.use('/stock-adjustments', createStockAdjustmentRouter(store));
