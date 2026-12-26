@@ -1,18 +1,14 @@
-// Purpose: Run all resource seed files in order to populate local sample data via "npm run seed".
-// Refuses to run when the data file already has records unless --force is passed.
-//
-// How to add a seed file for your resource:
-// 1. Copy scripts/seed/brands.seed.js to scripts/seed/<resource>.seed.js.
-// 2. Call your resource's real service inside it (so all validation and business rules apply).
-// 3. Import your seed function below and add it to the SEEDERS array in dependency order.
-
 import { COLLECTION_NAMES, store } from '../../src/store/index.js';
 import { seedBrands } from './brands.seed.js';
+import { seedLevels } from './levels.seed.js';
+import { seedAttributes } from './attributes.seed.js';
+import { seedProducts } from './products.seed.js';
 
 // Why: Keep seeders in an ordered list so parent records (like brands, levels, suppliers)
 // are always created before child records (like products or deliveries) that reference them.
-const SEEDERS = [seedBrands];
-
+// Order matters: products reference brand_id, level_id, and attribute_value_ids,
+// so attributes/values must be seeded before products.
+const SEEDERS = [seedBrands, seedLevels, seedAttributes, seedProducts];
 /**
  * Check whether any collection in the initialized store already contains at least one record.
  *

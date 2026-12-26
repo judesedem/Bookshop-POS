@@ -20,7 +20,9 @@ import { createStockAdjustmentRouter } from './stockAdjustment.routes.js';
 import { createSupplierBalanceRouter } from './supplierBalance.routes.js';
 import { createSupplierPaymentRouter } from './supplierPayment.routes.js';
 import { createSupplierReturnRouter } from './supplierReturn.routes.js';
-
+import { createAttributeRouter } from './attribute.routes.js';
+import { createLevelRouter } from './level.routes.js';
+import { createProductRouter } from './product.routes.js';
 /**
  * Create the root v1 API router mounted at /api/v1.
  *
@@ -54,7 +56,9 @@ export function createApiRouter({
   // Why: Mounting requireAuth once here protects every route below automatically,
   // so teammates cannot accidentally forget authentication on a new resource.
   router.use(requireAuth);
-
+  router.use('/levels', createLevelRouter(store));
+  router.use('/attributes', createAttributeRouter(store));
+  router.use('/products', createProductRouter(store));
   // Protected routes (Bearer token required):
   router.use('/auth', createProtectedAuthRouter({ authController }));
   router.use('/brands', createBrandRouter(store));

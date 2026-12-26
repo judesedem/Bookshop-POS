@@ -1,5 +1,8 @@
 // Purpose: Provide Express middleware that validates incoming request data using Zod 4 schemas.
 // Invalid requests are turned into a 400 AppError so every error uses the same JSON format.
+// Supports two call styles:
+//   validate(schema, 'body' | 'query' | 'params')       (brands/levels style)
+//   validate({ body?, query?, params? })                (multi-target style)
 
 import { AppError } from '../errors/AppError.js';
 
@@ -19,32 +22,30 @@ export function formatZodIssues(issues) {
 }
 
 /**
- * Create an Express middleware that validates a part of the request against a Zod 4 schema.
+ * Create an Express middleware that validates part(s) of the request against Zod 4 schema(s).
  *
- * @param {import('zod').ZodType} schema - Zod 4 schema to validate the request data against.
- * @param {'body' | 'query' | 'params'} [target='body'] - Which part of req to validate.
+ * @param {import('zod').ZodType | { body?: import('zod').ZodType, query?: import('zod').ZodType, params?: import('zod').ZodType }} schemaOrMap
+ *   Either a single Zod schema, or an object mapping request targets to schemas.
+ * @param {'body' | 'query' | 'params'} [target='body'] - Target used when passing a single schema.
  * @returns {import('express').RequestHandler} Express middleware function.
  */
-export function validate(schema, target = 'body') {
+export function validate(schemaOrMap, target = 'body') {
+  const map =
+    typeof schemaOrMap?.safeParse === 'function' ? { [target]: schemaOrMap } : schemaOrMap;
+
+  const targets = Object.keys(map).filter((key) => map[key]);
+
   return (req, _res, next) => {
-    // Why: safeParse never throws, letting us inspect result.error.issues (Zod 4 API)
-    // and forward a clean 400 AppError to the central error handler.
-    const result = schema.safeParse(req[target]);
-
-    if (!result.success) {
-      const message = formatZodIssues(result.error.issues);
-      return next(new AppError(400, 'VALIDATION_ERROR', message));
+    const parsed = {};
+    for (const key of targets) {
+      const result = map[key].safeParse(req[key]);
+      if (!result.success) {
+        const message = formatZodIssues(result.error.issues);
+        return next(new AppError(400, 'VALIDATION_ERROR', message));
+      }
+      parsed[key] = result.data;
     }
-
-    // Why: Express 5 defines req.query as a read-only getter, so mutating req properties
-    // inconsistently is error-prone. Storing all parsed data under req.validated
-    // (req.validated.body, req.validated.query, req.validated.params) gives controllers
-    // one predictable place to read validated input without touching raw req.body.
-    req.validated = {
-      ...req.validated,
-      [target]: result.data,
-    };
-
+    req.validated = { ...req.validated, ...parsed };
     return next();
   };
 }
