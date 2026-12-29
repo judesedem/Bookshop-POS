@@ -2,6 +2,7 @@
 // Checks supplier status and current debt balance inside ONE store.transaction() so overpayments cannot race.
 
 import { AppError } from '../errors/AppError.js';
+import { assertReference, fieldConflict } from '../errors/fieldErrors.js';
 import { createSupplierPaymentRepository } from '../repositories/supplierPayment.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
@@ -73,9 +74,8 @@ export function createSupplierPaymentService(store) {
       }
 
       const supplier = paymentRepository.getSupplierInDraft(draft, supplier_id);
-      if (!supplier) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Supplier "${supplier_id}" does not exist.`);
-      }
+      // Why: Inactive suppliers may still settle leftover debt, so only existence is required.
+      assertReference(supplier, 'supplier_id', 'Supplier', supplier_id, { requireActive: false });
 
       const currentBalance = computeSupplierBalanceFromData(supplier_id, {
         deliveries: draft.delivery,
@@ -86,10 +86,11 @@ export function createSupplierPaymentService(store) {
       });
 
       if (amount > currentBalance.balance_owed) {
-        throw new AppError(
-          409,
-          'CONFLICT',
+        throw fieldConflict(
+          'amount',
+          'EXCEEDS_BALANCE',
           `Payment amount (${amount} pesewas) exceeds current balance owed (${currentBalance.balance_owed} pesewas).`,
+          { balance_owed: currentBalance.balance_owed },
         );
       }
 

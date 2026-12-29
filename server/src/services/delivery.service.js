@@ -2,6 +2,13 @@
 // Every delivery runs inside one store.transaction() so all checks, stock updates, and inserts are atomic.
 
 import { AppError } from '../errors/AppError.js';
+import {
+  assertReference,
+  detail,
+  errorWithDetails,
+  fieldError,
+  referenceProblem,
+} from '../errors/fieldErrors.js';
 import { createDeliveryRepository } from '../repositories/delivery.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
@@ -122,64 +129,76 @@ export function createDeliveryService(store) {
       }
 
       const supplier = deliveryRepository.getSupplierInDraft(draft, supplier_id);
-      if (!supplier) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Supplier "${supplier_id}" does not exist.`);
-      }
-      if (!supplier.active) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Supplier "${supplier_id}" is inactive.`);
-      }
+      assertReference(supplier, 'supplier_id', 'Supplier', supplier_id);
 
       const seenProductIds = new Set();
+      const lineProblems = [];
 
-      // Why: Validate all lines BEFORE mutating any product in the draft so duplicate lines,
-      // missing/inactive products, or supplier mismatches fail cleanly.
-      for (const line of lines) {
+      // Why: Check all lines BEFORE mutating any product in the draft, and report every bad line
+      // at once, so a delivery note with several mistakes is fixed in one go.
+      lines.forEach((line, index) => {
+        const field = `lines.${index}`;
         if (seenProductIds.has(line.product_id)) {
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            `Duplicate product_id "${line.product_id}" in delivery lines.`,
+          lineProblems.push(
+            detail(
+              `${field}.product_id`,
+              'DUPLICATE_LINE',
+              `Duplicate product_id "${line.product_id}" in delivery lines.`,
+              { product_id: line.product_id },
+            ),
           );
+          return;
         }
         seenProductIds.add(line.product_id);
 
         const product = deliveryRepository.getProductInDraft(draft, line.product_id);
-        if (!product) {
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            `Product "${line.product_id}" does not exist.`,
-          );
-        }
-        if (!product.active) {
-          throw new AppError(400, 'VALIDATION_ERROR', `Product "${line.product_id}" is inactive.`);
+        const problem = referenceProblem(
+          product,
+          `${field}.product_id`,
+          'Product',
+          line.product_id,
+        );
+        if (problem) {
+          lineProblems.push(problem);
+          return;
         }
         // Why: Data model Rule 3 requires every product in a delivery to belong to that supplier.
         if (product.supplier_id !== supplier_id) {
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            `Product "${line.product_id}" does not belong to supplier "${supplier_id}".`,
+          lineProblems.push(
+            detail(
+              `${field}.product_id`,
+              'WRONG_SUPPLIER',
+              `Product "${line.product_id}" does not belong to supplier "${supplier_id}".`,
+              { product_id: line.product_id, product_supplier_id: product.supplier_id },
+            ),
           );
+          return;
         }
 
         // Why: Stock value (quantity × latest_cost) must stay an exact integer, so refuse a line
         // that would push this product's stock value past Number.MAX_SAFE_INTEGER.
         if (!isSafeTotal((product.quantity + line.quantity) * line.unit_cost)) {
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            `Line for product "${line.product_id}" would make its stock value too large to record exactly.`,
+          lineProblems.push(
+            detail(
+              `${field}.quantity`,
+              'TOTAL_TOO_LARGE',
+              `Line for product "${line.product_id}" would make its stock value too large to record exactly.`,
+              { product_id: line.product_id },
+            ),
           );
         }
+      });
+
+      if (lineProblems.length > 0) {
+        throw errorWithDetails(400, 'VALIDATION_ERROR', lineProblems);
       }
 
       // Why: Many maximum-size lines could add up past Number.MAX_SAFE_INTEGER, after which the
       // delivery total and the supplier's debt would no longer be exact pesewas.
       if (!isSafeTotal(computeDeliveryTotal(lines))) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
+        throw fieldError(
+          'lines',
+          'TOTAL_TOO_LARGE',
           'Delivery total is too large to record exactly. Check the quantities and unit costs.',
         );
       }

@@ -2,6 +2,13 @@
 // Runs every check, stock deduction, counter increment, and idempotency lookup inside ONE store.transaction().
 
 import { AppError } from '../errors/AppError.js';
+import {
+  assertReference,
+  detail,
+  errorWithDetails,
+  fieldError,
+  referenceProblem,
+} from '../errors/fieldErrors.js';
 import { createSaleRepository } from '../repositories/sale.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
@@ -147,11 +154,15 @@ export function createSaleService(store) {
       if (existingSale) {
         const existingItems = saleRepository.getItemsBySaleIdInDraft(draft, existingSale.sale_id);
         if (!isMatchingIdempotentPayload(input, existingSale, existingItems)) {
-          throw new AppError(
-            422,
-            'UNPROCESSABLE_ENTITY',
-            `Idempotency-Key "${idempotencyKey}" was already used with a different sale payload.`,
-          );
+          throw errorWithDetails(422, 'UNPROCESSABLE_ENTITY', [
+            detail(
+              'idempotency-key',
+              'IDEMPOTENCY_KEY_REUSED',
+              `Idempotency-Key "${idempotencyKey}" was already used with a different sale payload.`,
+              {},
+              'headers',
+            ),
+          ]);
         }
 
         return {
@@ -162,36 +173,51 @@ export function createSaleService(store) {
 
       const seenProductIds = new Set();
       const resolvedLines = [];
+      const lineProblems = [];
+      const stockProblems = [];
 
-      // Why: Validate every line before mutating anything so duplicate lines, inactive
-      // products, or over-stock lines fail cleanly without touching stock or counters.
-      for (const line of lines) {
+      // Why: Check every line before mutating anything, and report every bad line at once, so the
+      // shopkeeper fixes the whole cart in one go instead of meeting one error per tap on Pay.
+      lines.forEach((line, index) => {
+        const field = `lines.${index}`;
         if (seenProductIds.has(line.product_id)) {
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            `Duplicate product_id "${line.product_id}" in sale lines.`,
+          lineProblems.push(
+            detail(
+              `${field}.product_id`,
+              'DUPLICATE_LINE',
+              `Duplicate product_id "${line.product_id}" in sale lines.`,
+              { product_id: line.product_id },
+            ),
           );
+          return;
         }
         seenProductIds.add(line.product_id);
 
         const product = saleRepository.getProductInDraft(draft, line.product_id);
-        if (!product) {
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            `Product "${line.product_id}" does not exist.`,
-          );
-        }
-        if (!product.active) {
-          throw new AppError(400, 'VALIDATION_ERROR', `Product "${line.product_id}" is inactive.`);
+        const problem = referenceProblem(
+          product,
+          `${field}.product_id`,
+          'Product',
+          line.product_id,
+        );
+        if (problem) {
+          lineProblems.push(problem);
+          return;
         }
         if (line.quantity > product.quantity) {
-          throw new AppError(
-            409,
-            'CONFLICT',
-            `Insufficient stock for "${product.name}": requested ${line.quantity}, available ${product.quantity}.`,
+          stockProblems.push(
+            detail(
+              `${field}.quantity`,
+              'INSUFFICIENT_STOCK',
+              `Insufficient stock for "${product.name}": requested ${line.quantity}, available ${product.quantity}.`,
+              {
+                product_id: product.product_id,
+                requested: line.quantity,
+                available: product.quantity,
+              },
+            ),
           );
+          return;
         }
 
         // Why: Copy selling_price and latest_cost onto the sale_item now so future price
@@ -203,6 +229,13 @@ export function createSaleService(store) {
           unit_price: product.selling_price,
           unit_cost: product.latest_cost,
         });
+      });
+
+      if (lineProblems.length > 0) {
+        throw errorWithDetails(400, 'VALIDATION_ERROR', lineProblems);
+      }
+      if (stockProblems.length > 0) {
+        throw errorWithDetails(409, 'CONFLICT', stockProblems);
       }
 
       const total = resolvedLines.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
@@ -210,9 +243,9 @@ export function createSaleService(store) {
       // Why: A total past Number.MAX_SAFE_INTEGER is no longer exact pesewas, which would corrupt
       // the receipt, the customer's balance, and every report that includes this sale.
       if (!isSafeTotal(total)) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
+        throw fieldError(
+          'lines',
+          'TOTAL_TOO_LARGE',
           'Sale total is too large to record exactly. Check the quantities.',
         );
       }
@@ -220,30 +253,27 @@ export function createSaleService(store) {
       const effectiveAmountPaid = amount_paid ?? total;
 
       if (effectiveAmountPaid > total) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
+        throw fieldError(
+          'amount_paid',
+          'EXCEEDS_TOTAL',
           `amount_paid (${effectiveAmountPaid} pesewas) cannot exceed sale total (${total} pesewas).`,
+          { total },
         );
       }
 
       if (effectiveAmountPaid < total && !customer_id) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
+        throw fieldError(
+          'customer_id',
+          'REQUIRED_FOR_CREDIT',
           'customer_id is required for a credit sale (when amount_paid is less than total).',
+          { total, amount_paid: effectiveAmountPaid },
         );
       }
 
       let customer = null;
       if (customer_id !== undefined) {
         customer = saleRepository.getCustomerInDraft(draft, customer_id);
-        if (!customer) {
-          throw new AppError(400, 'VALIDATION_ERROR', `Customer "${customer_id}" does not exist.`);
-        }
-        if (!customer.active) {
-          throw new AppError(400, 'VALIDATION_ERROR', `Customer "${customer_id}" is inactive.`);
-        }
+        assertReference(customer, 'customer_id', 'Customer', customer_id);
       }
 
       const billNo = saleRepository.nextBillNumberInDraft(draft);

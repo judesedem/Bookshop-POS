@@ -2,6 +2,7 @@
 // Every write runs inside store.transaction() so uniqueness checks and saves happen together safely.
 
 import { AppError } from '../errors/AppError.js';
+import { fieldConflict } from '../errors/fieldErrors.js';
 import { createSupplierRepository } from '../repositories/supplier.repository.js';
 import { generateId } from '../utils/id.js';
 import { paginate } from '../utils/pagination.js';
@@ -31,7 +32,7 @@ export function createSupplierService(store) {
         (supplier) => supplier.supplier_id !== excludeId && compareNames(supplier.name, name) === 0,
       );
     if (clash) {
-      throw new AppError(409, 'CONFLICT', `A supplier named "${name}" already exists.`);
+      throw fieldConflict('name', 'DUPLICATE', `A supplier named "${name}" already exists.`);
     }
   }
 

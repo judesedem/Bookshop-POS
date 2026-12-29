@@ -44,6 +44,63 @@ All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login
 
 **Request errors:** A JSON body over `100kb` returns `413 PAYLOAD_TOO_LARGE`, an unsupported body charset returns `415 UNSUPPORTED_MEDIA_TYPE`, and a broken URL encoding returns `400 BAD_REQUEST`, all in the standard `{ error: { code, message } }` shape.
 
+**Error details:** `code` (the broad kind: `VALIDATION_ERROR`, `CONFLICT`, `UNPROCESSABLE_ENTITY`, ...) and `message` (a developer summary) are always present. When the problem is about specific fields, the error also has `details`: one entry per problem, so a form can show each one next to its input. Show your own wording keyed on `details[].code`; `message` is for developers and logs.
+
+```json
+{
+  "error": {
+    "code": "CONFLICT",
+    "message": "Insufficient stock for \"Core Maths\": requested 4, available 3.; Insufficient stock for \"English\": requested 9, available 5.",
+    "details": [
+      {
+        "field": "lines.0.quantity",
+        "location": "body",
+        "code": "INSUFFICIENT_STOCK",
+        "message": "...",
+        "product_id": "…",
+        "requested": 4,
+        "available": 3
+      },
+      {
+        "field": "lines.1.quantity",
+        "location": "body",
+        "code": "INSUFFICIENT_STOCK",
+        "message": "...",
+        "product_id": "…",
+        "requested": 9,
+        "available": 5
+      }
+    ]
+  }
+}
+```
+
+- `field` is a dotted path (`lines.1.quantity`, `value_ids.0`), or `null` when the whole request is wrong (for example a body sent as `text/plain`). `location` is `body`, `query`, `params` or `headers` (the header field is `idempotency-key`).
+- Headers, URL, query and body are checked together, so one response lists every input problem. Sales and deliveries list every bad line at once: missing, inactive or repeated products first (`400`), then stock shortages (`409`).
+- Input detail codes come from Zod: `INVALID_TYPE`, `INVALID_FORMAT`, `INVALID_VALUE`, `TOO_SMALL`, `TOO_BIG`, `CUSTOM`, and `UNKNOWN_FIELD` (one per unexpected field).
+- Business detail codes, with their extra data:
+
+  | Code                                        | Field                                                        | Extra data                               |
+  | ------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------- |
+  | `NOT_FOUND`, `INACTIVE`                     | the reference, such as `supplier_id` or `lines.2.product_id` | `id`                                     |
+  | `DUPLICATE`                                 | `name`, `value` or `barcode`                                 |                                          |
+  | `DUPLICATE_PRODUCT`                         | `name`                                                       | `product_id` of the existing twin        |
+  | `DUPLICATE_LINE`                            | `lines.N.product_id`                                         | `product_id`                             |
+  | `INSUFFICIENT_STOCK`                        | `lines.N.quantity` or `quantity`                             | `product_id`, `requested`, `available`   |
+  | `EXCEEDS_TOTAL`                             | `amount_paid`                                                | `total`                                  |
+  | `REQUIRED_FOR_CREDIT`                       | `customer_id`                                                | `total`, `amount_paid`                   |
+  | `EXCEEDS_BALANCE`                           | `amount`                                                     | `balance_owed`                           |
+  | `EXCEEDS_RETURNABLE`                        | `quantity`                                                   | `returnable`, `sold`, `already_returned` |
+  | `NOT_ON_SALE`                               | `product_id`                                                 |                                          |
+  | `WRONG_SUPPLIER`                            | `lines.N.product_id`                                         | `product_id`, `product_supplier_id`      |
+  | `SUPPLIER_NOT_FOUND`, `SUPPLIER_INACTIVE`   | `product_id` (supplier returns)                              | `supplier_id`                            |
+  | `REQUIRED_FOR_TYPE`, `NOT_ALLOWED_FOR_TYPE` | `level_id` or `brand_id`                                     | `type`                                   |
+  | `ONE_VALUE_PER_ATTRIBUTE`                   | `value_ids.N`                                                | `attribute_id`                           |
+  | `TOTAL_TOO_LARGE`                           | `lines` or `lines.N.quantity`                                |                                          |
+  | `IDEMPOTENCY_KEY_REUSED`                    | `idempotency-key` (headers)                                  |                                          |
+
+- Errors not tied to a field (`401`, `404` by ID, `413`, `415`, `429`, `500`) have no `details`.
+
 **Timestamp rule:** Client-supplied record timestamps (`delivered_at`, `sold_at`, `paid_at`, `returned_at`, `adjusted_at`) more than 5 minutes in the future are rejected with `400 VALIDATION_ERROR`. Omitting the timestamp defaults to the current server UTC time; past dates are allowed.
 
 ### Master data (pick lists for every form)

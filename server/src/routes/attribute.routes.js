@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { createAttributeController } from '../controllers/attribute.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import {
   attributeIdParamSchema,
   attributeValueParamSchema,
@@ -30,20 +30,17 @@ export function createAttributeRouter(store) {
   router.get('/:id', validate(attributeIdParamSchema, 'params'), controller.getById);
   router.patch(
     '/:id',
-    validate(attributeIdParamSchema, 'params'),
-    validate(updateAttributeSchema, 'body'),
+    validateRequest({ params: attributeIdParamSchema, body: updateAttributeSchema }),
     controller.update,
   );
   router.post(
     '/:id/values',
-    validate(attributeIdParamSchema, 'params'),
-    validate(createAttributeValueSchema, 'body'),
+    validateRequest({ params: attributeIdParamSchema, body: createAttributeValueSchema }),
     controller.createValue,
   );
   router.patch(
     '/:id/values/:value_id',
-    validate(attributeValueParamSchema, 'params'),
-    validate(updateAttributeValueSchema, 'body'),
+    validateRequest({ params: attributeValueParamSchema, body: updateAttributeValueSchema }),
     controller.updateValue,
   );
 

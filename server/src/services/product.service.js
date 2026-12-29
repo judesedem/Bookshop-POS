@@ -2,6 +2,13 @@
 // attribute values, and the search, filters and barcode lookup the Point of Sale screen needs.
 
 import { AppError } from '../errors/AppError.js';
+import {
+  assertReference,
+  detail,
+  errorWithDetails,
+  fieldConflict,
+  fieldError,
+} from '../errors/fieldErrors.js';
 import { createProductRepository } from '../repositories/product.repository.js';
 import { generateId } from '../utils/id.js';
 import { paginate } from '../utils/pagination.js';
@@ -124,15 +131,30 @@ export function createProductService(store) {
     const isNew = previous === null;
 
     // Rule 4: a book needs a level and no brand; stationery needs a brand and no level.
-    if (next.type === 'book' && (next.level_id === null || next.brand_id !== null)) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'A book needs a level_id and no brand_id.');
-    }
-    if (next.type === 'stationery' && (next.brand_id === null || next.level_id !== null)) {
-      throw new AppError(
-        400,
-        'VALIDATION_ERROR',
-        'A stationery item needs a brand_id and no level_id.',
+    const required = next.type === 'book' ? 'level_id' : 'brand_id';
+    const forbidden = next.type === 'book' ? 'brand_id' : 'level_id';
+    const typeProblems = [];
+    if (next[required] === null) {
+      typeProblems.push(
+        detail(required, 'REQUIRED_FOR_TYPE', `A ${next.type} product needs a ${required}.`, {
+          type: next.type,
+        }),
       );
+    }
+    if (next[forbidden] !== null) {
+      typeProblems.push(
+        detail(
+          forbidden,
+          'NOT_ALLOWED_FOR_TYPE',
+          `A ${next.type} product must not have a ${forbidden}.`,
+          {
+            type: next.type,
+          },
+        ),
+      );
+    }
+    if (typeProblems.length > 0) {
+      throw errorWithDetails(400, 'VALIDATION_ERROR', typeProblems);
     }
 
     const checkReference = (field, list, idField, label) => {
@@ -140,13 +162,12 @@ export function createProductService(store) {
       if (id === null || (!isNew && previous[field] === id)) {
         return;
       }
-      const record = list.find((item) => item[idField] === id);
-      if (!record) {
-        throw new AppError(400, 'VALIDATION_ERROR', `${label} "${id}" does not exist.`);
-      }
-      if (!record.active) {
-        throw new AppError(400, 'VALIDATION_ERROR', `${label} "${id}" is inactive.`);
-      }
+      assertReference(
+        list.find((item) => item[idField] === id),
+        field,
+        label,
+        id,
+      );
     };
     checkReference('supplier_id', lookups.suppliers, 'supplier_id', 'Supplier');
     checkReference('level_id', lookups.levels, 'level_id', 'Level');
@@ -154,22 +175,30 @@ export function createProductService(store) {
 
     const previousValueIds = isNew ? [] : index.valueIdsOf(previous.product_id);
     const seenAttributes = new Set();
-    for (const valueId of nextValueIds) {
+    for (const [position, valueId] of nextValueIds.entries()) {
+      const field = `value_ids.${position}`;
       const value = index.values.get(valueId);
       if (!value) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Attribute value "${valueId}" does not exist.`);
+        throw fieldError(field, 'NOT_FOUND', `Attribute value "${valueId}" does not exist.`, {
+          id: valueId,
+        });
       }
       const attribute = index.attributes.get(value.attribute_id);
       const isNewLink = !previousValueIds.includes(valueId);
       if (isNewLink && (!value.active || !attribute?.active)) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Attribute value "${valueId}" is inactive.`);
+        throw fieldError(field, 'INACTIVE', `Attribute value "${valueId}" is inactive.`, {
+          id: valueId,
+        });
       }
       // Rule 4: a product has at most one value per attribute (one cover, one length).
       if (seenAttributes.has(value.attribute_id)) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
+        throw fieldError(
+          field,
+          'ONE_VALUE_PER_ATTRIBUTE',
           `value_ids has more than one value for the attribute "${attribute?.name ?? value.attribute_id}".`,
+          {
+            attribute_id: value.attribute_id,
+          },
         );
       }
       seenAttributes.add(value.attribute_id);
@@ -183,9 +212,9 @@ export function createProductService(store) {
       next.barcode !== null &&
       others.some((product) => toBarcodeKey(product.barcode) === toBarcodeKey(next.barcode))
     ) {
-      throw new AppError(
-        409,
-        'CONFLICT',
+      throw fieldConflict(
+        'barcode',
+        'DUPLICATE',
         `Another product already has the barcode "${next.barcode}".`,
       );
     }
@@ -197,10 +226,11 @@ export function createProductService(store) {
       (product) => toIdentityKey(product, index.valueIdsOf(product.product_id)) === identity,
     );
     if (twin) {
-      throw new AppError(
-        409,
-        'CONFLICT',
+      throw fieldConflict(
+        'name',
+        'DUPLICATE_PRODUCT',
         `A product with the same name, level, brand, supplier and attributes already exists (product_id "${twin.product_id}").`,
+        { product_id: twin.product_id },
       );
     }
   }

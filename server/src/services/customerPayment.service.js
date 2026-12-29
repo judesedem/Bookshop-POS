@@ -2,6 +2,7 @@
 // Checks customer existence and current balance inside ONE store.transaction() so overpayments cannot race.
 
 import { AppError } from '../errors/AppError.js';
+import { assertReference, fieldConflict } from '../errors/fieldErrors.js';
 import { createCustomerPaymentRepository } from '../repositories/customerPayment.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
@@ -73,9 +74,8 @@ export function createCustomerPaymentService(store) {
       }
 
       const customer = paymentRepository.getCustomerInDraft(draft, customer_id);
-      if (!customer) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Customer "${customer_id}" does not exist.`);
-      }
+      // Why: Inactive customers may still settle leftover debt, so only existence is required.
+      assertReference(customer, 'customer_id', 'Customer', customer_id, { requireActive: false });
 
       const currentBalance = computeCustomerBalanceFromData(customer, {
         sales: draft.sale,
@@ -85,10 +85,11 @@ export function createCustomerPaymentService(store) {
       });
 
       if (amount > currentBalance.balance_owed) {
-        throw new AppError(
-          409,
-          'CONFLICT',
+        throw fieldConflict(
+          'amount',
+          'EXCEEDS_BALANCE',
           `Payment amount (${amount} pesewas) exceeds current balance owed (${currentBalance.balance_owed} pesewas).`,
+          { balance_owed: currentBalance.balance_owed },
         );
       }
 

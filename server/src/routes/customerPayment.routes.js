@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { createCustomerPaymentController } from '../controllers/customerPayment.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import { idempotencyHeaderSchema } from '../schemas/idempotency.schema.js';
 import {
   createCustomerPaymentSchema,
@@ -27,8 +27,7 @@ export function createCustomerPaymentRouter(store) {
   // record the same money or stock movement twice.
   router.post(
     '/',
-    validate(idempotencyHeaderSchema, 'headers'),
-    validate(createCustomerPaymentSchema, 'body'),
+    validateRequest({ headers: idempotencyHeaderSchema, body: createCustomerPaymentSchema }),
     paymentController.create,
   );
   router.get('/', validate(listCustomerPaymentsQuerySchema, 'query'), paymentController.list);

@@ -2,6 +2,7 @@
 // Every write runs inside store.transaction() so uniqueness checks and saves happen together safely.
 
 import { AppError } from '../errors/AppError.js';
+import { fieldConflict } from '../errors/fieldErrors.js';
 import { createLevelRepository } from '../repositories/level.repository.js';
 import { generateId } from '../utils/id.js';
 import { compareNames } from './masterData.js';
@@ -25,7 +26,7 @@ export function createLevelService(store) {
       .listInDraft(draft)
       .some((level) => level.level_id !== excludeId && compareNames(level.name, name) === 0);
     if (clash) {
-      throw new AppError(409, 'CONFLICT', `A level named "${name}" already exists.`);
+      throw fieldConflict('name', 'DUPLICATE', `A level named "${name}" already exists.`);
     }
   }
 

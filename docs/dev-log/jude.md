@@ -517,3 +517,15 @@ How to test it:
   - Added `active` to levels, attributes and attribute values, matching every other pick list.
   - `npm run seed` now creates realistic sample data through the real services, including one opening-stock delivery per supplier, and `--force` re-runs never double anything.
 - **How to test:** `cd server && npm test && npm run lint && npm run format:check`. The last test in `tests/masterData.test.js` runs a whole shop day through the API only.
+
+## 2026-12-29 — Review fix F5: field-mappable error details
+
+- **Files created or changed:** `server/src/errors/AppError.js`, `server/src/errors/fieldErrors.js` (new), `server/src/middleware/errorHandler.js`, `server/src/middleware/validate.js`, every route file that checked more than one part of the request, the sale, delivery, payment, return, adjustment, product, supplier, level, brand and attribute services, `server/src/services/idempotency.js`, `server/tests/errorDetails.test.js` (new), `server/README.md`, `server/AI_GUIDE.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Kept `error.code` and `error.message` exactly as before and added `error.details: [{ field, location, code, message, ...data }]`. Existing clients and tests keep working, and a form can now put each problem next to its input without parsing an English string.
+  - Detail codes are stable UPPER_SNAKE values (Zod issue codes upper-cased, plus business codes such as `INSUFFICIENT_STOCK` with `available`, `EXCEEDS_BALANCE` with `balance_owed`, `REQUIRED_FOR_CREDIT`). The front end owns the shopkeeper-facing wording, keyed on the code, so wording can change without breaking clients.
+  - Kept the top-level code broad (`VALIDATION_ERROR`, `CONFLICT`) instead of inventing one top-level code per case, which would have been a breaking change for every client; the specific reason lives in `details[].code`.
+  - Sales and deliveries now report every bad line in one response, so the shopkeeper fixes the whole cart at once instead of one error per tap.
+  - `validateRequest()` checks headers, URL, query and body in one pass, so a missing `Idempotency-Key` no longer hides the body errors.
+  - A body sent without `Content-Type: application/json` now says so, instead of the Zod text "expected object, received undefined".
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases are in `tests/errorDetails.test.js`.

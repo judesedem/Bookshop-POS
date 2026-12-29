@@ -2,6 +2,7 @@
 // Runs stock checks, stock reduction, and record insertion inside ONE store.transaction() without changing latest_cost.
 
 import { AppError } from '../errors/AppError.js';
+import { assertReference, fieldConflict, fieldError } from '../errors/fieldErrors.js';
 import { createSupplierReturnRepository } from '../repositories/supplierReturn.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
@@ -113,31 +114,25 @@ export function createSupplierReturnService(store) {
       }
 
       const product = returnRepository.getProductInDraft(draft, product_id);
-      if (!product) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Product "${product_id}" does not exist.`);
-      }
+      assertReference(product, 'product_id', 'Product', product_id, { requireActive: false });
 
       const supplier = returnRepository.getSupplierInDraft(draft, product.supplier_id);
-      if (!supplier) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
-          `Supplier "${product.supplier_id}" does not exist.`,
-        );
-      }
-      if (!supplier.active) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
-          `Supplier "${product.supplier_id}" is inactive.`,
+      // Why: The supplier comes from the product, so its problems are reported on product_id.
+      if (!supplier || !supplier.active) {
+        throw fieldError(
+          'product_id',
+          supplier ? 'SUPPLIER_INACTIVE' : 'SUPPLIER_NOT_FOUND',
+          `Supplier "${product.supplier_id}" ${supplier ? 'is inactive' : 'does not exist'}.`,
+          { supplier_id: product.supplier_id },
         );
       }
 
       if (quantity > product.quantity) {
-        throw new AppError(
-          409,
-          'CONFLICT',
+        throw fieldConflict(
+          'quantity',
+          'INSUFFICIENT_STOCK',
           `Return quantity (${quantity}) exceeds available stock (${product.quantity}).`,
+          { product_id, requested: quantity, available: product.quantity },
         );
       }
 

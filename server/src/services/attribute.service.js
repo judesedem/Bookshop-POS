@@ -2,6 +2,7 @@
 // Attribute names are unique, and each value is unique within its attribute, so spelling stays the same.
 
 import { AppError } from '../errors/AppError.js';
+import { fieldConflict } from '../errors/fieldErrors.js';
 import { createAttributeRepository } from '../repositories/attribute.repository.js';
 import { generateId } from '../utils/id.js';
 import { compareNames } from './masterData.js';
@@ -41,7 +42,7 @@ export function createAttributeService(store) {
       .listInDraft(draft)
       .some((item) => item.attribute_id !== excludeId && compareNames(item.name, name) === 0);
     if (clash) {
-      throw new AppError(409, 'CONFLICT', `An attribute named "${name}" already exists.`);
+      throw fieldConflict('name', 'DUPLICATE', `An attribute named "${name}" already exists.`);
     }
   }
 
@@ -55,7 +56,7 @@ export function createAttributeService(store) {
           compareNames(item.value, value) === 0,
       );
     if (clash) {
-      throw new AppError(409, 'CONFLICT', `This attribute already has the value "${value}".`);
+      throw fieldConflict('value', 'DUPLICATE', `This attribute already has the value "${value}".`);
     }
   }
 

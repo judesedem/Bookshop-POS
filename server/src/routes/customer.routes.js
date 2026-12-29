@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { createCustomerController } from '../controllers/customer.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import {
   createCustomerSchema,
   listCustomersQuerySchema,
@@ -27,8 +27,7 @@ export function createCustomerRouter(store) {
   router.get('/:id', validate(customerIdParamSchema, 'params'), controller.getById);
   router.patch(
     '/:id',
-    validate(customerIdParamSchema, 'params'),
-    validate(updateCustomerSchema, 'body'),
+    validateRequest({ params: customerIdParamSchema, body: updateCustomerSchema }),
     controller.update,
   );
 

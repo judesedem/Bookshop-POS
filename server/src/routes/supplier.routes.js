@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { createSupplierController } from '../controllers/supplier.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import {
   createSupplierSchema,
   listSuppliersQuerySchema,
@@ -27,8 +27,7 @@ export function createSupplierRouter(store) {
   router.get('/:id', validate(supplierIdParamSchema, 'params'), controller.getById);
   router.patch(
     '/:id',
-    validate(supplierIdParamSchema, 'params'),
-    validate(updateSupplierSchema, 'body'),
+    validateRequest({ params: supplierIdParamSchema, body: updateSupplierSchema }),
     controller.update,
   );
 

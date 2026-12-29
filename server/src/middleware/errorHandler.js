@@ -1,6 +1,6 @@
 // Purpose: Provide the single central Express error-handling middleware for the API.
 // Converts AppError, invalid JSON bodies, framework 4xx errors (413, 415, bad URLs), and unexpected
-// failures into { error: { code, message } }.
+// failures into { error: { code, message, details? } }.
 
 import { AppError } from '../errors/AppError.js';
 import { logger } from '../utils/logger.js';
@@ -74,10 +74,13 @@ function toClientError(err) {
 // four parameters (err, req, res, _next), even when _next is not called.
 export function errorHandler(err, req, res, _next) {
   if (err instanceof AppError) {
+    // Why: details is only sent when there is something field-specific to show, so simple
+    // errors such as 401 and 404 keep the short { code, message } shape.
     return res.status(err.status).json({
       error: {
         code: err.code,
         message: err.message,
+        ...(err.details?.length ? { details: err.details } : {}),
       },
     });
   }

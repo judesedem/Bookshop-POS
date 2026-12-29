@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { createBrandController } from '../controllers/brand.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import {
   brandIdParamSchema,
   createBrandSchema,
@@ -28,8 +28,7 @@ export function createBrandRouter(store) {
   router.get('/:id', validate(brandIdParamSchema, 'params'), brandController.getById);
   router.patch(
     '/:id',
-    validate(brandIdParamSchema, 'params'),
-    validate(updateBrandSchema, 'body'),
+    validateRequest({ params: brandIdParamSchema, body: updateBrandSchema }),
     brandController.update,
   );
 

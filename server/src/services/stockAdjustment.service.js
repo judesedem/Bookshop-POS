@@ -2,6 +2,7 @@
 // Runs product checks, non-negative stock guard, stock update, and insert inside ONE store.transaction().
 
 import { AppError } from '../errors/AppError.js';
+import { assertReference, fieldConflict } from '../errors/fieldErrors.js';
 import { createStockAdjustmentRepository } from '../repositories/stockAdjustment.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
@@ -75,18 +76,14 @@ export function createStockAdjustmentService(store) {
       }
 
       const product = adjustmentRepository.getProductInDraft(draft, product_id);
-      if (!product) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Product "${product_id}" does not exist.`);
-      }
-      if (!product.active) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Product "${product_id}" is inactive.`);
-      }
+      assertReference(product, 'product_id', 'Product', product_id);
 
       if (product.quantity + quantity < 0) {
-        throw new AppError(
-          409,
-          'CONFLICT',
+        throw fieldConflict(
+          'quantity',
+          'INSUFFICIENT_STOCK',
           `Adjustment (${quantity}) would make stock negative for "${product.name}" (current stock: ${product.quantity}).`,
+          { product_id, requested: -quantity, available: product.quantity },
         );
       }
 

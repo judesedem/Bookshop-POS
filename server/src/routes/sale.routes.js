@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { createSaleController } from '../controllers/sale.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import {
   createSaleSchema,
   listSalesQuerySchema,
@@ -25,8 +25,7 @@ export function createSaleRouter(store) {
 
   router.post(
     '/',
-    validate(saleIdempotencyHeaderSchema, 'headers'),
-    validate(createSaleSchema, 'body'),
+    validateRequest({ headers: saleIdempotencyHeaderSchema, body: createSaleSchema }),
     saleController.create,
   );
   router.get('/', validate(listSalesQuerySchema, 'query'), saleController.list);

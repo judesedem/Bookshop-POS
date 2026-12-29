@@ -2,6 +2,7 @@
 // Runs cumulative return checks, restocking, and credit/cash refund split inside ONE store.transaction().
 
 import { AppError } from '../errors/AppError.js';
+import { assertReference, fieldConflict, fieldError } from '../errors/fieldErrors.js';
 import { createSaleReturnRepository } from '../repositories/saleReturn.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
@@ -81,15 +82,13 @@ export function createSaleReturnService(store) {
       }
 
       const sale = returnRepository.getSaleInDraft(draft, sale_id);
-      if (!sale) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Sale "${sale_id}" does not exist.`);
-      }
+      assertReference(sale, 'sale_id', 'Sale', sale_id, { requireActive: false });
 
       const saleItem = returnRepository.getSaleItemInDraft(draft, sale_id, product_id);
       if (!saleItem) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
+        throw fieldError(
+          'product_id',
+          'NOT_ON_SALE',
           `Product "${product_id}" was not sold on sale "${sale_id}".`,
         );
       }
@@ -103,10 +102,11 @@ export function createSaleReturnService(store) {
       const returnable = saleItem.quantity - alreadyReturned;
 
       if (quantity > returnable) {
-        throw new AppError(
-          409,
-          'CONFLICT',
+        throw fieldConflict(
+          'quantity',
+          'EXCEEDS_RETURNABLE',
           `Return quantity (${quantity}) exceeds returnable quantity (${returnable}) for this sale line.`,
+          { returnable, sold: saleItem.quantity, already_returned: alreadyReturned },
         );
       }
 

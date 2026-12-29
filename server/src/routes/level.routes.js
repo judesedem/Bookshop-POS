@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { createLevelController } from '../controllers/level.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import {
   createLevelSchema,
   listLevelsQuerySchema,
@@ -27,8 +27,7 @@ export function createLevelRouter(store) {
   router.get('/:id', validate(levelIdParamSchema, 'params'), controller.getById);
   router.patch(
     '/:id',
-    validate(levelIdParamSchema, 'params'),
-    validate(updateLevelSchema, 'body'),
+    validateRequest({ params: levelIdParamSchema, body: updateLevelSchema }),
     controller.update,
   );
 

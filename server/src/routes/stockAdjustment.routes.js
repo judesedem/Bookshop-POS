@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { createStockAdjustmentController } from '../controllers/stockAdjustment.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import { idempotencyHeaderSchema } from '../schemas/idempotency.schema.js';
 import {
   createStockAdjustmentSchema,
@@ -27,8 +27,7 @@ export function createStockAdjustmentRouter(store) {
   // record the same money or stock movement twice.
   router.post(
     '/',
-    validate(idempotencyHeaderSchema, 'headers'),
-    validate(createStockAdjustmentSchema, 'body'),
+    validateRequest({ headers: idempotencyHeaderSchema, body: createStockAdjustmentSchema }),
     adjustmentController.create,
   );
   router.get('/', validate(listStockAdjustmentsQuerySchema, 'query'), adjustmentController.list);

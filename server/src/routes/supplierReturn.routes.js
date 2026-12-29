@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { createSupplierReturnController } from '../controllers/supplierReturn.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import { idempotencyHeaderSchema } from '../schemas/idempotency.schema.js';
 import {
   createSupplierReturnSchema,
@@ -27,8 +27,7 @@ export function createSupplierReturnRouter(store) {
   // record the same money or stock movement twice.
   router.post(
     '/',
-    validate(idempotencyHeaderSchema, 'headers'),
-    validate(createSupplierReturnSchema, 'body'),
+    validateRequest({ headers: idempotencyHeaderSchema, body: createSupplierReturnSchema }),
     returnController.create,
   );
   router.get('/', validate(listSupplierReturnsQuerySchema, 'query'), returnController.list);

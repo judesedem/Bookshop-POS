@@ -1,7 +1,7 @@
 // Purpose: Shared helpers for Idempotency-Key replays on money and stock writes.
 // A retried request with the same key returns the original record instead of recording it twice.
 
-import { AppError } from '../errors/AppError.js';
+import { detail, errorWithDetails } from '../errors/fieldErrors.js';
 import { normalizeToUtcIso } from '../utils/dates.js';
 
 /**
@@ -15,11 +15,15 @@ export function assertSameIdempotentRequest(idempotencyKey, isSameRequest) {
   // Why: Reusing a key for a different payment or delivery is a client bug. Silently returning
   // the old record would hide that the new one was never saved, so refuse it loudly instead.
   if (!isSameRequest) {
-    throw new AppError(
-      422,
-      'UNPROCESSABLE_ENTITY',
-      `Idempotency-Key "${idempotencyKey}" was already used with a different request.`,
-    );
+    throw errorWithDetails(422, 'UNPROCESSABLE_ENTITY', [
+      detail(
+        'idempotency-key',
+        'IDEMPOTENCY_KEY_REUSED',
+        `Idempotency-Key "${idempotencyKey}" was already used with a different request.`,
+        {},
+        'headers',
+      ),
+    ]);
   }
 }
 

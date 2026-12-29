@@ -22,7 +22,7 @@ Requests flow strictly in one direction:
 
 `routes -> controllers -> services -> repositories -> store`
 
-- `src/errors/` — `AppError(status, code, message)` for expected HTTP errors.
+- `src/errors/` — `AppError(status, code, message, details?)` for expected HTTP errors, and `fieldErrors.js` helpers (`fieldError`, `fieldConflict`, `assertReference`, `referenceProblem`, `detail`, `errorWithDetails`) that attach per-field `details`.
 - `src/utils/` — Shared helpers: `generateId()` (`id.js`), `logger` (`logger.js`), UTC date helpers (`dates.js`), and `paginate()` (`pagination.js`). **Always reuse `utils/dates.js` and `utils/pagination.js` — never write local copies.**
 - `src/middleware/` — `validate()` (Zod 4), `notFound`, and central `errorHandler`.
 - `src/schemas/` — Zod 4 schemas for body, query, and route params (reuse `date.schema.js` for date fields).
@@ -40,7 +40,7 @@ Requests flow strictly in one direction:
 - JSON field names: `snake_case` matching `docs/data-model.md` (do not invent fields).
 - Primary keys: `<table>_id` (for example `brand_id`, `supplier_id`).
 - Success response: `{ "data": ... }` (`200` for GET/PATCH, `201` for POST).
-- Error response: `{ "error": { "code": "...", "message": "..." } }` via `AppError` and `errorHandler`.
+- Error response: `{ "error": { "code": "...", "message": "...", "details"?: [{ "field", "location", "code", "message", ...data }] } }` via `AppError` and `errorHandler`. Any error about a specific field must carry a detail with a stable UPPER_SNAKE `code` (see the table in `server/README.md`); use the `src/errors/fieldErrors.js` helpers instead of a bare `new AppError(400, ...)`. When several lines can be wrong, collect every problem and throw once.
 - Allowed status codes: `200`, `201`, `400`, `401`, `404`, `409`, `413` (`PAYLOAD_TOO_LARGE`), `415` (`UNSUPPORTED_MEDIA_TYPE`), `422` (`UNPROCESSABLE_ENTITY`), `429`, `500`. `413`, `415` and framework `400 BAD_REQUEST` (for example a broken URL encoding) are produced only by `errorHandler`; services keep using `AppError`.
 - Use `PATCH /:id` for partial updates. **No `DELETE` routes** — deactivate records with `active: false`.
 - Dates are ISO strings in UTC. Client-supplied record timestamps (`sold_at`, `delivered_at`, `paid_at`, `returned_at`, `adjusted_at`) more than 5 minutes in the future are rejected with `400 VALIDATION_ERROR` (via `pastOrPresentIsoDateSchema` in `src/schemas/date.schema.js`); omitted dates default to now.
@@ -49,7 +49,7 @@ Requests flow strictly in one direction:
 ## 4. Store Rules (Most Important)
 
 - Every check-and-write (like checking duplicate names before saving) MUST happen **inside** `store.transaction((draft) => { ... })` using `draft`.
-- Also check that referenced records exist (for example a `brand_id`, `level_id` or `supplier_id`) inside the same transaction, using the `draft`. Return `400 VALIDATION_ERROR` if the reference does not exist.
+- Also check that referenced records exist (for example a `brand_id`, `level_id` or `supplier_id`) inside the same transaction, using the `draft`. Return `400 VALIDATION_ERROR` if the reference does not exist, using `assertReference()` (or `referenceProblem()` inside a line loop) so the error carries a `NOT_FOUND` or `INACTIVE` detail.
 - For a simple collection keyed by one ID, build the repository with `createCollectionRepository()` (`src/repositories/collection.repository.js`) instead of copying the brand repository. Use `createTextSchema()`, `phoneSchema`, `paginationQueryShape` and `searchQuerySchema` from `src/schemas/common.schema.js`, and `compareNames()` / `matchesNameOrPhone()` from `src/services/masterData.js`, so every list cleans, compares, sorts and searches text the same way.
 - **Never** read with `store.read()` and then write in a separate step (two requests could race).
 - **Never** call `store.transaction()` inside another `store.transaction()` — `async-mutex` is not re-entrant and will deadlock.
@@ -80,7 +80,7 @@ This project uses **Zod 4** (do not write Zod 3 syntax). See `src/schemas/brand.
 - Use `z.strictObject({ ... })` so unknown fields are rejected with `400`.
 - Use `z.uuid({ error: '...' })` and `z.email({ error: '...' })`.
 - Custom messages always use `{ error: '...' }` (never `message`, `required_error`, or `invalid_type_error`).
-- `validate()` reads `result.error.issues` and stores parsed values **only** on `req.validated.body`, `req.validated.query`, and `req.validated.params`.
+- `validate()` reads `result.error.issues` and stores parsed values **only** on `req.validated.body`, `req.validated.query`, `req.validated.params` and `req.validated.headers`. When a route checks more than one part, use one `validateRequest({ params, headers, query, body })` instead of chaining `validate()` calls, so every problem is reported in one response.
 - Query booleans (like `?active=true|false`) use:
   `z.enum(['true', 'false'], { error: 'active must be true or false' }).transform((v) => v === 'true').optional()`.
 

@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { createProductController } from '../controllers/product.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import {
   createProductSchema,
   listProductsQuerySchema,
@@ -34,8 +34,7 @@ export function createProductRouter(store) {
   router.get('/:id', validate(productIdParamSchema, 'params'), controller.getById);
   router.patch(
     '/:id',
-    validate(productIdParamSchema, 'params'),
-    validate(updateProductSchema, 'body'),
+    validateRequest({ params: productIdParamSchema, body: updateProductSchema }),
     controller.update,
   );
 
