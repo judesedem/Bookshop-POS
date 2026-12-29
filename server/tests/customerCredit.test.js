@@ -346,23 +346,47 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     expect(withinLimit.status).toBe(201);
     expect(withinLimit.body.warnings).toBeUndefined();
 
-    // 3. Second credit sale pushes balance from 5000 to 10000 (> 8000) -> 201 WITH warning, sale stored.
+    // 3. Second credit sale would push balance from 5000 to 10000 (> 8000): refused with 409
+    //    until the shopkeeper confirms, then 201 WITH the warning and the sale stored (Rule 6).
+    const overLimitBody = {
+      customer_id: limitedCustomer.customer_id,
+      amount_paid: 0,
+      lines: [{ product_id: product.product_id, quantity: 1 }],
+    };
+    const unconfirmed = await request(app)
+      .post('/api/v1/sales')
+      .set(authHeader)
+      .set('Idempotency-Key', generateId())
+      .send(overLimitBody);
+    expect(unconfirmed.status).toBe(409);
+    expect(unconfirmed.body.error.details).toEqual([
+      {
+        field: 'customer_id',
+        location: 'body',
+        code: 'CREDIT_LIMIT_EXCEEDED',
+        message: expect.stringContaining('10000'),
+        credit_limit: 8000,
+        balance_before: 5000,
+        balance_owed: 10000,
+      },
+    ]);
+    expect(store.read('sale')).toHaveLength(2);
+
     const overLimitKey = generateId();
     const overLimit = await request(app)
       .post('/api/v1/sales')
       .set(authHeader)
       .set('Idempotency-Key', overLimitKey)
-      .send({
-        customer_id: limitedCustomer.customer_id,
-        amount_paid: 0,
-        lines: [{ product_id: product.product_id, quantity: 1 }],
-      });
+      .send({ ...overLimitBody, confirm_credit_limit: true });
     expect(overLimit.status).toBe(201);
     expect(overLimit.body.warnings).toEqual([
       {
+        field: 'customer_id',
+        location: 'body',
         code: 'CREDIT_LIMIT_EXCEEDED',
         message: expect.stringContaining('10000'),
         credit_limit: 8000,
+        balance_before: 5000,
         balance_owed: 10000,
       },
     ]);
@@ -377,11 +401,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
       .post('/api/v1/sales')
       .set(authHeader)
       .set('Idempotency-Key', overLimitKey)
-      .send({
-        customer_id: limitedCustomer.customer_id,
-        amount_paid: 0,
-        lines: [{ product_id: product.product_id, quantity: 1 }],
-      });
+      .send({ ...overLimitBody, confirm_credit_limit: true });
     expect(replay.status).toBe(200);
     expect(replay.body.data).toEqual(overLimit.body.data);
     expect(replay.body.warnings).toBeUndefined();
@@ -428,6 +448,8 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
       .send({
         customer_id: custHigh.customer_id,
         amount_paid: 0,
+        // Why: This sale takes High over its limit on purpose, so the shopkeeper confirms it.
+        confirm_credit_limit: true,
         lines: [{ product_id: product.product_id, quantity: 3 }],
       });
     expect(sHigh.status).toBe(201);

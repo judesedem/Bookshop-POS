@@ -117,6 +117,7 @@ export function parseTrustProxy(rawValue) {
  *   rateLimitMax?: number | string,
  *   loginRateLimitMax?: number | string,
  *   trustProxy?: boolean | number | string,
+ *   shop?: { name?: string, address?: string, phone?: string },
  *   isTest?: boolean,
  * }} [overrides={}] - Optional overrides used by tests.
  * @returns {{
@@ -129,6 +130,7 @@ export function parseTrustProxy(rawValue) {
  *   rateLimitMax: number,
  *   loginRateLimitMax: number,
  *   trustProxy: boolean | number | string,
+ *   shop: { name: string, address: string | null, phone: string | null },
  * }} Validated configuration object.
  */
 export function loadConfig(overrides = {}) {
@@ -190,6 +192,12 @@ export function loadConfig(overrides = {}) {
     'LOGIN_RATE_LIMIT_MAX',
   );
   const trustProxy = parseTrustProxy(overrides.trustProxy ?? process.env.TRUST_PROXY);
+  // Why: Printed at the top of every receipt. Optional, so a fresh clone still starts.
+  const shop = {
+    name: (overrides.shop?.name ?? process.env.SHOP_NAME ?? '').trim() || 'Book Shop',
+    address: (overrides.shop?.address ?? process.env.SHOP_ADDRESS ?? '').trim() || null,
+    phone: (overrides.shop?.phone ?? process.env.SHOP_PHONE ?? '').trim() || null,
+  };
 
   return {
     nodeEnv,
@@ -201,5 +209,6 @@ export function loadConfig(overrides = {}) {
     rateLimitMax,
     loginRateLimitMax,
     trustProxy,
+    shop,
   };
 }

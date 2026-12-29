@@ -529,3 +529,14 @@ How to test it:
   - `validateRequest()` checks headers, URL, query and body in one pass, so a missing `Idempotency-Key` no longer hides the body errors.
   - A body sent without `Content-Type: application/json` now says so, instead of the Zod text "expected object, received undefined".
 - **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases are in `tests/errorDetails.test.js`.
+
+## 2026-12-29 — Review fix F7: Point of Sale gaps
+
+- **Files created or changed:** `server/src/services/sale.service.js`, `server/src/services/saleVoid.service.js` (new), `server/src/controllers/sale.controller.js`, `server/src/routes/sale.routes.js`, `server/src/routes/index.js`, `server/src/schemas/sale.schema.js`, `server/src/services/saleReturn.service.js`, `server/src/services/report.service.js`, `server/src/store/jsonStore.js` (new `sale_void` collection), `server/src/config/env.js`, `server/.env.example`, `server/tests/pointOfSale.test.js` (new), `server/tests/{sales,customerCredit,returnsAdjustments,reports}.test.js`, `server/README.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - `POST /sales/preview` prices and checks a cart with the same code path as `POST /sales`, on a read snapshot, and writes nothing. It returns `200` with every problem, so the till can show out-of-stock lines and the credit warning before Pay.
+  - **Behaviour change:** an over-limit credit sale is now refused (`409 CREDIT_LIMIT_EXCEEDED`) until the request carries `confirm_credit_limit: true`. Before, the sale was already saved when the warning arrived, so Rule 6's "the shopkeeper can confirm" was impossible. Changed now, while no front end depends on the old behaviour.
+  - Sale responses add `product_name`, `customer_name`, `balance_due`, `voided` and `voided_at`, and no longer include `unit_cost` (the buying price), so a printed payload cannot reveal the margin. Reports still read `unit_cost` from the stored line. The product name is copied onto the stored line at sale time, so a later rename does not change old receipts.
+  - `GET /sales/:sale_id/receipt` returns print-ready data, with the shop header from `SHOP_NAME`, `SHOP_ADDRESS` and `SHOP_PHONE` and the customer's current balance.
+  - `POST /sales/:sale_id/void` undoes a mistaken sale in one write: a `sale_return` with `kind: "void"` for each unit not already returned, the normal refund split, and a `sale_void` record. Reports show `voids_total` apart from `returns_total`, so the day's report no longer shows returns that never happened. Correcting a wrong customer or payment type is now: void, then ring it up again.
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases are in `tests/pointOfSale.test.js`.

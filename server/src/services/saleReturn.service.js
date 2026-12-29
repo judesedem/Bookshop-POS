@@ -144,6 +144,8 @@ export function createSaleReturnService(store) {
         cash_refunded: cashRefunded,
         reason,
         returned_at: returnedAt,
+        // Why: kind tells a customer return apart from a line written by POST /sales/:id/void.
+        kind: 'return',
         idempotency_key: idempotencyKey,
       };
 

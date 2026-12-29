@@ -99,7 +99,8 @@ A product has at most one value per attribute.
 | product_id | → product (PK part 2) |
 | quantity | |
 | unit_price | price per unit at the time of sale |
-| unit_cost | product's current latest_cost copied at the time of sale |
+| unit_cost | product's current latest_cost copied at the time of sale (never sent in sale or receipt responses) |
+| product_name | product's name copied at the time of sale, so receipts reprint what was sold |
 
 ### customer_payment
 | Column | Notes |
@@ -122,9 +123,22 @@ A product has at most one value per attribute.
 | cash_refunded | remaining portion of `refund_total` refunded in cash (pesewas) |
 | reason | |
 | returned_at | datetime |
-| idempotency_key | unique UUID from `Idempotency-Key` header (prevents duplicates on retries) |
+| kind | "return" (a customer return) or "void" (written by a sale void); older records without it are returns |
+| void_id | → sale_void, on void lines only |
+| idempotency_key | unique UUID from `Idempotency-Key` header (prevents duplicates on retries); null on void lines |
 
 Refund = quantity × the line's `unit_price`. Stock goes back; `latest_cost` is left unchanged.
+
+### sale_void (a whole sale undone because it was rung up by mistake)
+| Column | Notes |
+| --- | --- |
+| void_id | PK |
+| sale_id | → sale, at most one void per sale |
+| reason | default "Sale voided" |
+| voided_at | datetime |
+| idempotency_key | unique UUID from `Idempotency-Key` header |
+
+A void writes one `sale_return` with `kind = "void"` for every unit not already returned, in the same write. Reports show voids apart from returns.
 
 ### supplier_return
 | Column | Notes |
@@ -191,7 +205,7 @@ Refund = quantity × the line's `unit_price`. Stock goes back; `latest_cost` is 
 3. Every product in a delivery must belong to that delivery's supplier.
 4. A book needs a level and no brand. Stationery needs a brand and no level. No two products may share the same name, level, brand, supplier and attribute values (inactive products included; names compared ignoring case and spacing). Barcodes are unique, ignoring case.
 5. A supplier payment can't exceed the debt, and a customer payment can't exceed the balance (reject for now).
-6. A credit sale that takes a customer over their `credit_limit` shows a warning, and the shopkeeper can confirm.
+6. A credit sale that takes a customer over their `credit_limit` is refused until the shopkeeper confirms it (`confirm_credit_limit: true`). `POST /sales/preview` shows the warning before Pay.
 7. A sale, return, delivery or adjustment is one all-or-nothing write across every collection it touches. Write the file atomically (temp file, then rename).
 8. `bill_no` is issued by the server inside the same write as the sale, from the `counter` record. It is never reused.
 9. Every sale, delivery, payment, return and adjustment request carries an `Idempotency-Key` UUID that the front end creates once per form submission and reuses on every retry of that submission. The server records each key once: a retry with the same key and the same details returns the original record (`200`), and the same key with different details is refused (`422`). The front end still disables the button after the first click, and retries a failed or timed-out request with the same key.

@@ -327,6 +327,7 @@ describe('Stage 13: /api/v1/reports HTTP integration', () => {
       bills: 2,
       gross_sales: 24500,
       returns_total: 7000,
+      voids_total: 0,
       net_sales: 17500,
       cost_of_goods: 10000,
       gross_profit: 7500,

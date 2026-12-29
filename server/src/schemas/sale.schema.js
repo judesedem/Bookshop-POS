@@ -58,6 +58,9 @@ export const createSaleSchema = z.strictObject({
     .max(MAX_MONEY_PESEWAS, { error: `amount_paid must be at most ${MAX_MONEY_PESEWAS} pesewas` })
     .optional(),
   sold_at: pastOrPresentIsoDateSchema.optional(),
+  // Why: Rule 6. A credit sale that would take the customer over credit_limit is refused (409
+  // CREDIT_LIMIT_EXCEEDED) unless the shopkeeper has seen the warning and confirmed it.
+  confirm_credit_limit: z.boolean({ error: 'confirm_credit_limit must be a boolean' }).optional(),
   lines: z
     .array(saleLineSchema, { error: 'lines must be an array of sale items' })
     .min(1, { error: 'lines must contain at least one item' })
@@ -76,3 +79,20 @@ export const listSalesQuerySchema = z.strictObject({
   page: createQueryIntSchema(1, 'page'),
   limit: createQueryIntSchema(20, 'limit', 100),
 });
+
+// Why: A preview takes exactly the body POST /sales takes, so the front end can send the same cart.
+export const previewSaleSchema = createSaleSchema;
+
+// Why: The body is optional so a plain "void this sale" button needs no form. The reason is shown
+// in the returns list and on the void record.
+export const voidSaleSchema = z
+  .strictObject({
+    reason: z
+      .string({ error: 'reason must be a string' })
+      .trim()
+      .min(1, { error: 'reason must not be empty' })
+      .max(200, { error: 'reason must be at most 200 characters' })
+      .optional(),
+  })
+  .optional()
+  .default({});

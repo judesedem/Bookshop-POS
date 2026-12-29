@@ -23,6 +23,7 @@ export const COLLECTION_NAMES = Object.freeze([
   'sale_item',
   'customer_payment',
   'sale_return',
+  'sale_void',
   'supplier_return',
   'supplier_payment',
   'stock_adjustment',

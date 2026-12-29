@@ -130,24 +130,38 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
     expect(cashRes.status).toBe(201);
     expect(cashRes.body.warnings).toBeUndefined();
 
-    // Credit sale leaving balance 1000 (> 0) -> 201 WITH CREDIT_LIMIT_EXCEEDED warning.
+    // Credit sale leaving balance 1000 (> 0): refused until confirmed, then 201 WITH the warning.
+    const creditBody = {
+      customer_id: zeroLimitCustomer.customer_id,
+      amount_paid: 3000,
+      lines: [{ product_id: product.product_id, quantity: 1 }],
+    };
+    const refused = await request(app)
+      .post('/api/v1/sales')
+      .set(authHeader)
+      .set('Idempotency-Key', generateId())
+      .send(creditBody);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.details[0]).toMatchObject({
+      code: 'CREDIT_LIMIT_EXCEEDED',
+      credit_limit: 0,
+      balance_owed: 1000,
+    });
+
     const creditRes = await request(app)
       .post('/api/v1/sales')
       .set(authHeader)
       .set('Idempotency-Key', generateId())
-      .send({
-        customer_id: zeroLimitCustomer.customer_id,
-        amount_paid: 3000,
-        lines: [{ product_id: product.product_id, quantity: 1 }],
-      });
+      .send({ ...creditBody, confirm_credit_limit: true });
     expect(creditRes.status).toBe(201);
     expect(creditRes.body.warnings).toEqual([
-      {
+      expect.objectContaining({
         code: 'CREDIT_LIMIT_EXCEEDED',
         message: expect.stringContaining('1000'),
         credit_limit: 0,
+        balance_before: 0,
         balance_owed: 1000,
-      },
+      }),
     ]);
 
     const zeroBal = await request(app)

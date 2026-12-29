@@ -77,7 +77,7 @@ export function createApiRouter({
   router.use('/products', createProductRouter(store));
   router.use('/reports', createReportRouter(store));
   router.use('/sale-returns', createSaleReturnRouter(store));
-  router.use('/sales', createSaleRouter(store));
+  router.use('/sales', createSaleRouter(store, { shop: config.shop }));
   router.use('/stock-adjustments', createStockAdjustmentRouter(store));
   router.use('/supplier-payments', createSupplierPaymentRouter(store));
   router.use('/supplier-returns', createSupplierReturnRouter(store));

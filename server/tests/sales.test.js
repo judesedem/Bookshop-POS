@@ -130,23 +130,39 @@ describe('Stage 10: /api/v1/sales', () => {
       bill_no: 'B-000001',
       sold_at: '2026-11-20T12:00:00.000Z',
       customer_id: null,
+      customer_name: null,
       amount_paid: 13500,
       idempotency_key: key,
       lines: [
         {
           sale_id: res.body.data.sale_id,
           product_id: book.product_id,
+          product_name: book.name,
           quantity: 3,
           unit_price: 4500,
-          unit_cost: 2800,
           line_total: 13500,
         },
       ],
       total: 13500,
+      balance_due: 0,
+      voided: false,
+      voided_at: null,
     });
 
     const updatedProduct = store.read('product').find((p) => p.product_id === book.product_id);
     expect(updatedProduct.quantity).toBe(7);
+
+    // The stored line keeps the buying price for reports, and the name for later receipts.
+    expect(store.read('sale_item')).toEqual([
+      {
+        sale_id: res.body.data.sale_id,
+        product_id: book.product_id,
+        product_name: book.name,
+        quantity: 3,
+        unit_price: 4500,
+        unit_cost: 2800,
+      },
+    ]);
   });
 
   it('issues consecutive bill numbers and does not consume a bill_no on a failed sale', async () => {
@@ -347,9 +363,12 @@ describe('Stage 10: /api/v1/sales', () => {
     expect(fetched.body.data.total).toBe(8000);
     expect(fetched.body.data.lines[0]).toMatchObject({
       unit_price: 4000,
-      unit_cost: 2500,
       line_total: 8000,
     });
+    // Why: unit_cost is the shop's buying price, so it stays on the stored item for reports
+    // but is never sent in a sale response that a front end might print on a receipt.
+    expect(fetched.body.data.lines[0]).not.toHaveProperty('unit_cost');
+    expect(store.read('sale_item')[0]).toMatchObject({ unit_price: 4000, unit_cost: 2500 });
   });
 
   it('rolls back atomically when one line is valid and another line exceeds stock', async () => {

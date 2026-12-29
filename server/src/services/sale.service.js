@@ -2,13 +2,7 @@
 // Runs every check, stock deduction, counter increment, and idempotency lookup inside ONE store.transaction().
 
 import { AppError } from '../errors/AppError.js';
-import {
-  assertReference,
-  detail,
-  errorWithDetails,
-  fieldError,
-  referenceProblem,
-} from '../errors/fieldErrors.js';
+import { detail, errorWithDetails, referenceProblem } from '../errors/fieldErrors.js';
 import { createSaleRepository } from '../repositories/sale.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
@@ -17,24 +11,284 @@ import { paginate } from '../utils/pagination.js';
 import { computeCustomerBalanceFromData } from './customerBalance.service.js';
 
 /**
- * Attach line_total to each sale item and compute the bill total in integer pesewas.
+ * Build the sale response: lines with names and totals, the customer name, what is still owed, and
+ * whether the sale was voided. unit_cost is left out: it is the shop's buying price and must never
+ * reach a customer receipt. Reports read it from the stored sale_item instead.
  *
  * @param {Record<string, unknown>} sale - Stored sale header.
- * @param {Array<{ sale_id: string, product_id: string, quantity: number, unit_price: number, unit_cost: number }>} items - Stored lines.
+ * @param {Array<Record<string, unknown>>} items - Stored sale items.
+ * @param {{
+ *   productName: (productId: string) => string | null,
+ *   customerName: (customerId: string | null) => string | null,
+ *   voidOf: (saleId: string) => Record<string, unknown> | null,
+ * }} context - Lookups for names and voids.
  * @returns {Record<string, unknown>} Full sale response object.
  */
-function formatSaleResponse(sale, items) {
+function formatSaleResponse(sale, items, context) {
   const lines = items.map((item) => ({
-    ...item,
+    sale_id: item.sale_id,
+    product_id: item.product_id,
+    // Why: Old sale items have no stored name, so fall back to the product's current name.
+    product_name: item.product_name ?? context.productName(item.product_id),
+    quantity: item.quantity,
+    unit_price: item.unit_price,
     line_total: item.quantity * item.unit_price,
   }));
   const total = lines.reduce((sum, line) => sum + line.line_total, 0);
+  const saleVoid = context.voidOf(sale.sale_id);
 
   return {
     ...sale,
+    customer_name: context.customerName(sale.customer_id),
     lines,
     total,
+    // Why: The unpaid part at the time of sale, so the receipt does not make the client subtract.
+    balance_due: total - sale.amount_paid,
+    voided: saleVoid !== null,
+    voided_at: saleVoid?.voided_at ?? null,
   };
+}
+
+/**
+ * Build name and void lookups from a store or a transaction draft.
+ *
+ * @param {Record<string, Array<Record<string, unknown>>>} data - Collections (draft or snapshot).
+ * @returns {Parameters<typeof formatSaleResponse>[2]} Lookups for formatSaleResponse.
+ */
+function createFormatContext(data) {
+  let productsById = null;
+  let customersById = null;
+  let voidsBySaleId = null;
+  // Why: Built lazily, so a page of new sales (whose items store their own names) never indexes
+  // the whole product list.
+  return {
+    productName(productId) {
+      productsById ??= new Map(data.product().map((item) => [item.product_id, item.name]));
+      return productsById.get(productId) ?? null;
+    },
+    customerName(customerId) {
+      if (!customerId) {
+        return null;
+      }
+      customersById ??= new Map(data.customer().map((item) => [item.customer_id, item.name]));
+      return customersById.get(customerId) ?? null;
+    },
+    voidOf(saleId) {
+      voidsBySaleId ??= new Map(data.sale_void().map((item) => [item.sale_id, item]));
+      return voidsBySaleId.get(saleId) ?? null;
+    },
+  };
+}
+
+// Why: The collections a sale reads, so the same code can read a transaction draft or the store.
+const SALE_COLLECTIONS = Object.freeze([
+  'product',
+  'customer',
+  'sale',
+  'sale_item',
+  'customer_payment',
+  'sale_return',
+  'sale_void',
+]);
+
+/**
+ * Give a transaction draft one reader function per collection.
+ *
+ * @param {Record<string, Array<Record<string, unknown>>>} draft - Transaction draft.
+ * @returns {Record<string, () => Array<Record<string, unknown>>>} Collection readers.
+ */
+function draftReaders(draft) {
+  return Object.fromEntries(SALE_COLLECTIONS.map((name) => [name, () => draft[name]]));
+}
+
+/**
+ * Give the store one reader function per collection, reading (cloning) each at most once and only
+ * when first needed, so a preview for a cash sale never copies the whole sales history.
+ *
+ * @param {import('../store/index.js').store} store - Data store instance.
+ * @returns {Record<string, () => Array<Record<string, unknown>>>} Collection readers.
+ */
+function storeReaders(store) {
+  const cache = new Map();
+  const readOnce = (name) => {
+    if (!cache.has(name)) {
+      cache.set(name, store.read(name));
+    }
+    return cache.get(name);
+  };
+  return Object.fromEntries(SALE_COLLECTIONS.map((name) => [name, () => readOnce(name)]));
+}
+
+/**
+ * Price and check a sale request against current data without changing anything.
+ * Used by both POST /sales (inside the transaction) and POST /sales/preview (on a read snapshot),
+ * so a preview can never disagree with the real sale.
+ *
+ * @param {Record<string, () => Array<Record<string, unknown>>>} data - Collection readers.
+ * @param {{
+ *   customer_id?: string,
+ *   amount_paid?: number,
+ *   lines: Array<{ product_id: string, quantity: number }>,
+ * }} input - Validated sale request body.
+ * @returns {{
+ *   lines: Array<Record<string, unknown>>,
+ *   lineProblems: import('../errors/AppError.js').ErrorDetail[],
+ *   stockProblems: import('../errors/AppError.js').ErrorDetail[],
+ *   saleProblems: import('../errors/AppError.js').ErrorDetail[],
+ *   total: number,
+ *   amountPaid: number,
+ *   customer: Record<string, unknown> | null,
+ *   credit: { balance_before: number, balance_after: number, credit_limit: number | null, over_limit: boolean } | null,
+ * }} Evaluation result.
+ */
+function evaluateSale(data, { customer_id, amount_paid, lines }) {
+  const productsById = new Map(data.product().map((item) => [item.product_id, item]));
+  const seenProductIds = new Set();
+  const resolved = [];
+  const lineProblems = [];
+  const stockProblems = [];
+
+  // Why: Check every line and report every bad line at once, so the shopkeeper fixes the whole
+  // cart in one go instead of meeting one error per tap on Pay.
+  lines.forEach((line, index) => {
+    const field = `lines.${index}`;
+    if (seenProductIds.has(line.product_id)) {
+      lineProblems.push(
+        detail(
+          `${field}.product_id`,
+          'DUPLICATE_LINE',
+          `Duplicate product_id "${line.product_id}" in sale lines.`,
+          { product_id: line.product_id },
+        ),
+      );
+      return;
+    }
+    seenProductIds.add(line.product_id);
+
+    const product = productsById.get(line.product_id) ?? null;
+    const problem = referenceProblem(product, `${field}.product_id`, 'Product', line.product_id);
+    if (problem) {
+      lineProblems.push(problem);
+      return;
+    }
+    if (line.quantity > product.quantity) {
+      stockProblems.push(
+        detail(
+          `${field}.quantity`,
+          'INSUFFICIENT_STOCK',
+          `Insufficient stock for "${product.name}": requested ${line.quantity}, available ${product.quantity}.`,
+          { product_id: product.product_id, requested: line.quantity, available: product.quantity },
+        ),
+      );
+    }
+
+    // Why: Copy selling_price, latest_cost and the name onto the sale_item now so later price,
+    // cost or name changes never rewrite past receipts or profit history.
+    resolved.push({
+      product_id: product.product_id,
+      product_name: product.name,
+      quantity: line.quantity,
+      unit_price: product.selling_price,
+      unit_cost: product.latest_cost,
+      available: product.quantity,
+    });
+  });
+
+  const total = resolved.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+  const amountPaid = amount_paid ?? total;
+  const saleProblems = [];
+
+  // Why: A total past Number.MAX_SAFE_INTEGER is no longer exact pesewas, which would corrupt
+  // the receipt, the customer's balance, and every report that includes this sale.
+  if (!isSafeTotal(total)) {
+    saleProblems.push(
+      detail(
+        'lines',
+        'TOTAL_TOO_LARGE',
+        'Sale total is too large to record exactly. Check the quantities.',
+      ),
+    );
+  }
+  if (amountPaid > total) {
+    saleProblems.push(
+      detail(
+        'amount_paid',
+        'EXCEEDS_TOTAL',
+        `amount_paid (${amountPaid} pesewas) cannot exceed sale total (${total} pesewas).`,
+        { total },
+      ),
+    );
+  }
+  if (amountPaid < total && !customer_id) {
+    saleProblems.push(
+      detail(
+        'customer_id',
+        'REQUIRED_FOR_CREDIT',
+        'customer_id is required for a credit sale (when amount_paid is less than total).',
+        { total, amount_paid: amountPaid },
+      ),
+    );
+  }
+
+  let customer = null;
+  let credit = null;
+  if (customer_id !== undefined) {
+    customer = data.customer().find((item) => item.customer_id === customer_id) ?? null;
+    const problem = referenceProblem(customer, 'customer_id', 'Customer', customer_id);
+    if (problem) {
+      saleProblems.push(problem);
+      customer = null;
+    }
+  }
+
+  // Why: Rule 6 asks the shopkeeper to confirm a credit sale that takes a customer over their
+  // limit, so the check runs BEFORE saving, on the balance the sale would leave.
+  if (customer && amountPaid < total) {
+    const before = computeCustomerBalanceFromData(customer, {
+      sales: data.sale(),
+      saleItems: data.sale_item(),
+      customerPayments: data.customer_payment(),
+      saleReturns: data.sale_return(),
+    });
+    const balanceAfter = before.balance_owed + (total - amountPaid);
+    credit = {
+      balance_before: before.balance_owed,
+      balance_after: balanceAfter,
+      credit_limit: before.credit_limit,
+      over_limit: before.credit_limit !== null && balanceAfter > before.credit_limit,
+    };
+  }
+
+  return {
+    lines: resolved,
+    lineProblems,
+    stockProblems,
+    saleProblems,
+    total,
+    amountPaid,
+    customer,
+    credit,
+  };
+}
+
+/**
+ * Build the credit-limit warning for a customer and an evaluated credit position.
+ *
+ * @param {Record<string, unknown>} customer - Customer record.
+ * @param {{ balance_before: number, balance_after: number, credit_limit: number | null }} credit - Credit check.
+ * @returns {Record<string, unknown>} CREDIT_LIMIT_EXCEEDED detail.
+ */
+function creditLimitDetail(customer, credit) {
+  return detail(
+    'customer_id',
+    'CREDIT_LIMIT_EXCEEDED',
+    `Customer "${customer.name}" balance (${credit.balance_after} pesewas) would exceed credit limit (${credit.credit_limit} pesewas).`,
+    {
+      credit_limit: credit.credit_limit,
+      balance_before: credit.balance_before,
+      balance_owed: credit.balance_after,
+    },
+  );
 }
 
 /**
@@ -142,7 +396,7 @@ export function createSaleService(store) {
    * @returns {Promise<{ sale: Record<string, unknown>, replayed: boolean }>} Sale data and replay flag.
    */
   async function createSale(idempotencyKey, input) {
-    const { customer_id, amount_paid, sold_at, lines } = input;
+    const { customer_id, sold_at, confirm_credit_limit } = input;
     const saleId = generateId();
     const soldAt = normalizeToUtcIso(sold_at);
 
@@ -150,6 +404,7 @@ export function createSaleService(store) {
     // and sale insert in ONE transaction guarantees: (1) retries never double-sell,
     // (2) failed sales never waste a bill_no, and (3) stock can never drop below 0.
     return store.transaction((draft) => {
+      const readers = draftReaders(draft);
       const existingSale = saleRepository.findSaleByIdempotencyKeyInDraft(draft, idempotencyKey);
       if (existingSale) {
         const existingItems = saleRepository.getItemsBySaleIdInDraft(draft, existingSale.sale_id);
@@ -166,119 +421,45 @@ export function createSaleService(store) {
         }
 
         return {
-          sale: formatSaleResponse(existingSale, existingItems),
+          sale: formatSaleResponse(existingSale, existingItems, createFormatContext(readers)),
           replayed: true,
         };
       }
 
-      const seenProductIds = new Set();
-      const resolvedLines = [];
-      const lineProblems = [];
-      const stockProblems = [];
+      const result = evaluateSale(readers, input);
 
-      // Why: Check every line before mutating anything, and report every bad line at once, so the
-      // shopkeeper fixes the whole cart in one go instead of meeting one error per tap on Pay.
-      lines.forEach((line, index) => {
-        const field = `lines.${index}`;
-        if (seenProductIds.has(line.product_id)) {
-          lineProblems.push(
-            detail(
-              `${field}.product_id`,
-              'DUPLICATE_LINE',
-              `Duplicate product_id "${line.product_id}" in sale lines.`,
-              { product_id: line.product_id },
-            ),
-          );
-          return;
+      if (result.lineProblems.length > 0) {
+        throw errorWithDetails(400, 'VALIDATION_ERROR', result.lineProblems);
+      }
+      if (result.stockProblems.length > 0) {
+        throw errorWithDetails(409, 'CONFLICT', result.stockProblems);
+      }
+      if (result.saleProblems.length > 0) {
+        throw errorWithDetails(400, 'VALIDATION_ERROR', result.saleProblems);
+      }
+
+      // Why: Over the limit needs the shopkeeper's explicit yes (confirm_credit_limit: true),
+      // which the front end sends after showing the warning from POST /sales/preview or this 409.
+      const warnings = [];
+      if (result.credit?.over_limit) {
+        const warning = creditLimitDetail(result.customer, result.credit);
+        if (!confirm_credit_limit) {
+          throw errorWithDetails(409, 'CONFLICT', [warning]);
         }
-        seenProductIds.add(line.product_id);
-
-        const product = saleRepository.getProductInDraft(draft, line.product_id);
-        const problem = referenceProblem(
-          product,
-          `${field}.product_id`,
-          'Product',
-          line.product_id,
-        );
-        if (problem) {
-          lineProblems.push(problem);
-          return;
-        }
-        if (line.quantity > product.quantity) {
-          stockProblems.push(
-            detail(
-              `${field}.quantity`,
-              'INSUFFICIENT_STOCK',
-              `Insufficient stock for "${product.name}": requested ${line.quantity}, available ${product.quantity}.`,
-              {
-                product_id: product.product_id,
-                requested: line.quantity,
-                available: product.quantity,
-              },
-            ),
-          );
-          return;
-        }
-
-        // Why: Copy selling_price and latest_cost onto the sale_item now so future price
-        // or delivery cost changes never rewrite past receipts or profit history.
-        resolvedLines.push({
-          sale_id: saleId,
-          product_id: line.product_id,
-          quantity: line.quantity,
-          unit_price: product.selling_price,
-          unit_cost: product.latest_cost,
-        });
-      });
-
-      if (lineProblems.length > 0) {
-        throw errorWithDetails(400, 'VALIDATION_ERROR', lineProblems);
-      }
-      if (stockProblems.length > 0) {
-        throw errorWithDetails(409, 'CONFLICT', stockProblems);
-      }
-
-      const total = resolvedLines.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
-
-      // Why: A total past Number.MAX_SAFE_INTEGER is no longer exact pesewas, which would corrupt
-      // the receipt, the customer's balance, and every report that includes this sale.
-      if (!isSafeTotal(total)) {
-        throw fieldError(
-          'lines',
-          'TOTAL_TOO_LARGE',
-          'Sale total is too large to record exactly. Check the quantities.',
-        );
-      }
-
-      const effectiveAmountPaid = amount_paid ?? total;
-
-      if (effectiveAmountPaid > total) {
-        throw fieldError(
-          'amount_paid',
-          'EXCEEDS_TOTAL',
-          `amount_paid (${effectiveAmountPaid} pesewas) cannot exceed sale total (${total} pesewas).`,
-          { total },
-        );
-      }
-
-      if (effectiveAmountPaid < total && !customer_id) {
-        throw fieldError(
-          'customer_id',
-          'REQUIRED_FOR_CREDIT',
-          'customer_id is required for a credit sale (when amount_paid is less than total).',
-          { total, amount_paid: effectiveAmountPaid },
-        );
-      }
-
-      let customer = null;
-      if (customer_id !== undefined) {
-        customer = saleRepository.getCustomerInDraft(draft, customer_id);
-        assertReference(customer, 'customer_id', 'Customer', customer_id);
+        warnings.push(warning);
       }
 
       const billNo = saleRepository.nextBillNumberInDraft(draft);
+      const saleItems = result.lines.map((line) => ({
+        sale_id: saleId,
+        product_id: line.product_id,
+        product_name: line.product_name,
+        quantity: line.quantity,
+        unit_price: line.unit_price,
+        unit_cost: line.unit_cost,
+      }));
 
-      for (const item of resolvedLines) {
+      for (const item of saleItems) {
         saleRepository.decreaseProductStockInDraft(draft, item.product_id, item.quantity);
       }
 
@@ -287,45 +468,69 @@ export function createSaleService(store) {
         bill_no: billNo,
         sold_at: soldAt,
         customer_id: customer_id ?? null,
-        amount_paid: effectiveAmountPaid,
+        amount_paid: result.amountPaid,
         idempotency_key: idempotencyKey,
       };
 
       saleRepository.insertSale(draft, saleRecord);
-      saleRepository.insertSaleItems(draft, resolvedLines);
-
-      // Why: Credit limit is a non-blocking warning (Rule 6). Use explicit null/undefined checks
-      // so credit_limit === 0 warns on any credit balance > 0, while null/undefined never warns.
-      const warnings = [];
-      if (
-        effectiveAmountPaid < total &&
-        customer &&
-        customer.credit_limit !== null &&
-        customer.credit_limit !== undefined
-      ) {
-        const postSaleBalance = computeCustomerBalanceFromData(customer, {
-          sales: draft.sale,
-          saleItems: draft.sale_item,
-          customerPayments: draft.customer_payment,
-          saleReturns: draft.sale_return,
-        });
-
-        if (postSaleBalance.over_limit) {
-          warnings.push({
-            code: 'CREDIT_LIMIT_EXCEEDED',
-            message: `Customer "${customer.name}" balance (${postSaleBalance.balance_owed} pesewas) exceeds credit limit (${postSaleBalance.credit_limit} pesewas).`,
-            credit_limit: postSaleBalance.credit_limit,
-            balance_owed: postSaleBalance.balance_owed,
-          });
-        }
-      }
+      saleRepository.insertSaleItems(draft, saleItems);
 
       return {
-        sale: formatSaleResponse(saleRecord, resolvedLines),
+        sale: formatSaleResponse(saleRecord, saleItems, createFormatContext(readers)),
         replayed: false,
         warnings,
       };
     });
+  }
+
+  /**
+   * Price and check a cart without saving anything, for the Point of Sale screen.
+   *
+   * @param {{
+   *   customer_id?: string,
+   *   amount_paid?: number,
+   *   confirm_credit_limit?: boolean,
+   *   lines: Array<{ product_id: string, quantity: number }>,
+   * }} input - Validated sale request body (the same body POST /sales takes).
+   * @returns {Record<string, unknown>} Lines, totals, problems, warnings and can_submit.
+   */
+  function previewSale(input) {
+    const readers = storeReaders(store);
+    const result = evaluateSale(readers, input);
+    const problems = [...result.lineProblems, ...result.stockProblems, ...result.saleProblems];
+    const warnings = result.credit?.over_limit
+      ? [creditLimitDetail(result.customer, result.credit)]
+      : [];
+    const needsConfirmation = warnings.length > 0 && !input.confirm_credit_limit;
+
+    return {
+      lines: result.lines.map((line) => ({
+        product_id: line.product_id,
+        product_name: line.product_name,
+        quantity: line.quantity,
+        unit_price: line.unit_price,
+        line_total: line.quantity * line.unit_price,
+        available: line.available,
+      })),
+      total: result.total,
+      amount_paid: result.amountPaid,
+      balance_due: result.total - result.amountPaid,
+      customer: result.customer
+        ? {
+            customer_id: result.customer.customer_id,
+            name: result.customer.name,
+            credit_limit: result.customer.credit_limit,
+            balance_owed: result.credit?.balance_before ?? null,
+            balance_after_sale: result.credit?.balance_after ?? null,
+          }
+        : null,
+      problems,
+      warnings,
+      needs_confirmation: needsConfirmation,
+      // Why: One flag the Pay button can follow: true means POST /sales with this body will succeed
+      // (unless stock or prices change in between, which POST /sales checks again).
+      can_submit: problems.length === 0 && !needsConfirmation,
+    };
   }
 
   /**
@@ -395,8 +600,11 @@ export function createSaleService(store) {
       }
     }
 
+    const context = createFormatContext(storeReaders(store));
     return {
-      data: paged.data.map((sale) => formatSaleResponse(sale, itemsBySale.get(sale.sale_id) ?? [])),
+      data: paged.data.map((sale) =>
+        formatSaleResponse(sale, itemsBySale.get(sale.sale_id) ?? [], context),
+      ),
       meta: paged.meta,
     };
   }
@@ -414,11 +622,60 @@ export function createSaleService(store) {
     }
 
     const items = saleRepository.getItemsBySaleId(saleId);
-    return formatSaleResponse(sale, items);
+    return formatSaleResponse(sale, items, createFormatContext(storeReaders(store)));
+  }
+
+  /**
+   * Build printable receipt data for one sale: shop header, customer, lines and totals.
+   *
+   * @param {string} saleId - Sale UUID.
+   * @param {{ name: string, address: string | null, phone: string | null }} shop - Shop details.
+   * @returns {Record<string, unknown>} Receipt data, with no buying prices.
+   */
+  function getReceipt(saleId, shop) {
+    const readers = storeReaders(store);
+    const sale = getSaleById(saleId);
+    const customer = sale.customer_id
+      ? (readers.customer().find((item) => item.customer_id === sale.customer_id) ?? null)
+      : null;
+
+    // Why: A credit customer's receipt shows what they owe across all sales after this one, which
+    // is the number they ask about at the counter.
+    const balanceNow = customer
+      ? computeCustomerBalanceFromData(customer, {
+          sales: readers.sale(),
+          saleItems: readers.sale_item(),
+          customerPayments: readers.customer_payment(),
+          saleReturns: readers.sale_return(),
+        }).balance_owed
+      : null;
+
+    return {
+      shop,
+      sale_id: sale.sale_id,
+      bill_no: sale.bill_no,
+      sold_at: sale.sold_at,
+      customer: customer
+        ? { name: customer.name, phone: customer.phone, balance_owed: balanceNow }
+        : null,
+      lines: sale.lines.map(({ product_name, quantity, unit_price, line_total }) => ({
+        product_name,
+        quantity,
+        unit_price,
+        line_total,
+      })),
+      total: sale.total,
+      amount_paid: sale.amount_paid,
+      balance_due: sale.balance_due,
+      voided: sale.voided,
+      voided_at: sale.voided_at,
+    };
   }
 
   return {
     createSale,
+    previewSale,
+    getReceipt,
     listSales,
     getSaleById,
   };

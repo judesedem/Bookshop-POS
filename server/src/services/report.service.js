@@ -19,6 +19,7 @@ import { computeSupplierBalanceFromData } from './supplierBalance.service.js';
  *   bills: number,
  *   gross_sales: number,
  *   returns_total: number,
+ *   voids_total: number,
  *   net_sales: number,
  *   cost_of_goods: number,
  *   gross_profit: number,
@@ -34,6 +35,7 @@ function createEmptySummaryMetrics() {
     bills: 0,
     gross_sales: 0,
     returns_total: 0,
+    voids_total: 0,
     net_sales: 0,
     cost_of_goods: 0,
     gross_profit: 0,
@@ -135,7 +137,13 @@ export function computeSalesSummary(snapshot, { from, to, group_by = 'day' }) {
       continue;
     }
 
-    bucket.returns_total += record.refund_total;
+    // Why: A void undoes a sale rung up by mistake, so it is reported apart from real customer
+    // returns. Both still reduce net sales and cost of goods, and both pay cash back.
+    if (record.kind === 'void') {
+      bucket.voids_total += record.refund_total;
+    } else {
+      bucket.returns_total += record.refund_total;
+    }
     bucket.cash_refunded += record.cash_refunded;
 
     // Why: Subtract returned cost using the ORIGINAL sale_item.unit_cost snapshot, never
@@ -172,7 +180,7 @@ export function computeSalesSummary(snapshot, { from, to, group_by = 'day' }) {
   const buckets = [];
 
   for (const bucket of bucketsByPeriod.values()) {
-    bucket.net_sales = bucket.gross_sales - bucket.returns_total;
+    bucket.net_sales = bucket.gross_sales - bucket.returns_total - bucket.voids_total;
     bucket.gross_profit = bucket.net_sales - bucket.cost_of_goods;
     bucket.net_cash_in =
       bucket.cash_from_sales + bucket.customer_payments_received - bucket.cash_refunded;
@@ -180,6 +188,7 @@ export function computeSalesSummary(snapshot, { from, to, group_by = 'day' }) {
     totals.bills += bucket.bills;
     totals.gross_sales += bucket.gross_sales;
     totals.returns_total += bucket.returns_total;
+    totals.voids_total += bucket.voids_total;
     totals.net_sales += bucket.net_sales;
     totals.cost_of_goods += bucket.cost_of_goods;
     totals.gross_profit += bucket.gross_profit;
