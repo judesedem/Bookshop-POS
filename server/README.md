@@ -69,6 +69,7 @@ To browse products instead of scanning, use `GET /api/v1/products?q=math` (searc
 - `npm run seed` — Populate sample data through the real services: brands, levels, attributes, two suppliers, two customers, five products and one opening-stock delivery per supplier (refuses if data already exists unless you pass `npm run seed -- --force`, which skips records that already exist).
 - `npm run bench` — Build a synthetic database (default 100,000 two-line sales, about three years of a busy shop; pass a count with `npm run bench -- 20000`) in a temporary folder and print the median time of one sale, the sales list and the dashboard. Never touches `DATA_FILE`.
 - `npm run backup` — Copy the active data file (`DATA_FILE`, default `data/db.json`) to a validated, timestamped file in `server/backups/` and keep only the newest 14 backups.
+- `npm run openapi` — Write `docs/openapi.json` from the code (`src/openapi/`). Run it after any change to an endpoint, its request schema or its response, and commit the result; `npm test` fails while the committed file is stale. `npm run openapi:check` only checks.
 - `npm run hash-password` — Ask for a password at a hidden prompt (twice, at least 8 characters) and print its `scrypt` hash for `SHOP_PASSWORD_HASH`. Piped input also works (`printf '%s' "$PW" | npm run hash-password --silent`). A password given as an argument still works, but it is saved in shell history.
 
 ## Pre-commit hook
@@ -78,6 +79,15 @@ Running `npm install` inside `server/` automatically installs the Husky pre-comm
 ## API
 
 All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login` require `Authorization: Bearer <token>`.
+
+### OpenAPI reference
+
+[`docs/openapi.json`](../docs/openapi.json) is the full contract: OpenAPI 3.1, every one of the 64 operations, with every parameter, request body, response body and error status. Build the front end against it rather than against this README.
+
+- **View it:** import it into Postman or Insomnia, or build a single-page HTML reference with `npx @redocly/cli build-docs ../docs/openapi.json -o api-reference.html` from `server/` (do not commit the HTML).
+- **Typed client:** `npx openapi-typescript ../docs/openapi.json -o src/api/schema.d.ts` (run in `client/`) generates TypeScript types for every request and response.
+- **It cannot drift.** It is generated from the same Zod schemas the routes validate with. Every response the test suite receives (over 1,000) is checked against it, so a field added, removed or renamed in a service fails the tests. A route without an entry also fails, and so does a stale committed file.
+- **Changing the API:** update the route and its schema as usual, then the response in `src/openapi/responses.js` and the entry in `src/openapi/operations.js`. Run `npm run openapi` and commit `docs/openapi.json` with the change.
 
 ### Conventions (true for every endpoint)
 

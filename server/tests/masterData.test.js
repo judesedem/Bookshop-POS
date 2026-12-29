@@ -161,6 +161,14 @@ describe('Master data endpoints', () => {
       });
       expect(cleared.body.data.credit_limit).toBeNull();
 
+      const fetched = await get(`/api/v1/customers/${seller.customer_id}`);
+      expect(fetched.status).toBe(200);
+      expect(fetched.body.data).toMatchObject({
+        name: 'B',
+        type: 'bookseller',
+        credit_limit: null,
+      });
+
       expect((await post('/api/v1/customers', { name: 'D', type: 'vip' })).status).toBe(400);
       expect((await post('/api/v1/customers', { name: 'D', credit_limit: -1 })).status).toBe(400);
       expect((await post('/api/v1/customers', { name: 'D', credit_limit: 1.5 })).status).toBe(400);

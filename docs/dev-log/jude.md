@@ -649,3 +649,19 @@ How to test it:
   - The override is checked against the same bounds as stored hashes (now one shared `areValidScryptParams()`), so it can never make a hash that login would refuse.
   - I did not raise the test timeout: that would hide the cost instead of removing it.
 - **How to test:** `cd server && npm test`. The auth suite takes about 1.4 s.
+
+## 2026-12-29 — OpenAPI 3.1 contract for the front end
+
+- **Files changed:** `server/src/openapi/` (new: `responses.js`, `operations.js`, `document.js`), `server/scripts/generate-openapi.js` (new), `docs/openapi.json` (new, generated), `server/tests/helpers/contract.js`, `server/tests/setup/contract.js`, `server/tests/openapi.test.js`, `server/vitest.config.js` (all new), `server/tests/helpers/testApp.js`, `server/tests/masterData.test.js`, `server/src/schemas/{customer,supplier}Balance.schema.js`, `server/package.json`, `server/package-lock.json`, `server/README.md`, `server/AI_GUIDE.md`, `README.md`, `docs/dev-log/jude.md`
+- **Why:** PR #20 (the front end) called four endpoints that do not exist and never sent the token or `Idempotency-Key`. Without an exact contract, the client and the server had drifted apart. `docs/openapi.json` is now that contract.
+- **Decisions and why:**
+  - **Generated from the code, not written by hand.** Request schemas are the same Zod schemas the routes validate with (Zod 4's built-in `z.toJSONSchema`), so the request side cannot drift. A hand-written spec is out of date by the next change.
+  - **Response schemas are checked, not trusted.** `responses.js` uses strict objects. Every response the test suite receives (over 1,100 in one run) is validated against the generated document with Ajv (JSON Schema 2020-12, the version OpenAPI 3.1 uses). Field names, types, null and status codes all count, and so does an undocumented status. Writing the schemas this way found that no test covered `GET /customers/{id}`; one is added.
+  - **Proved the checks fire:** renaming `name` in the `Brand` schema failed all 8 brand tests, and an extra `GET /reports/secret-export` route failed the coverage test.
+  - **Route coverage:** `tests/openapi.test.js` lists the routes Express really serves and compares them both ways with the document. Express 5 keeps mount paths only as matcher functions, so each mount is identified by which documented prefix its matcher accepts. A security test calls all 64 operations without a token: exactly `getHealth` and `login` are public, and every other one answers 401.
+  - **Committed file, checked in tests.** `npm run openapi` writes `docs/openapi.json`; a test fails if the committed copy is stale, so CI enforces it without a workflow change.
+  - The regex Zod writes next to `format: uuid` and `date-time` is dropped: the format already says it (192 KB instead of 234 KB).
+  - New dev-only dependencies, installed with `--before=2026-12-22` (one week minimum age): `ajv` 8.20.0 (8.21.0 was 3 days old), `ajv-formats` 3.0.1, `@seriousme/openapi-schema-validator` 2.12.0. `npm audit`: 0 vulnerabilities.
+  - Removed `customerBalanceItemSchema` and `supplierBalanceItemSchema`: nothing used them (left over from F10), and `responses.js` now defines those shapes.
+  - Checked with outside tools: `@redocly/cli lint` (recommended rules) passes with one warning, no `info.license`, because the repo has no license yet. `openapi-typescript` 7.13 generates types for every operation, ready for the client.
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check && npm run openapi:check`.

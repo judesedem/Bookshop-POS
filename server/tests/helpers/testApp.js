@@ -1,6 +1,7 @@
 // Purpose: Provide a shared test helper that spins up an isolated Express app with a temp JSON store.
 // Also creates a valid JWT authHeader so every resource test suite can call protected routes easily.
 
+import express from 'express';
 import jwt from 'jsonwebtoken';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -9,6 +10,7 @@ import { createApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config/env.js';
 import { createJsonStore } from '../../src/store/index.js';
 import { hashPassword } from '../../src/utils/password.js';
+import { checkResponses } from './contract.js';
 
 const TEST_USERNAME = 'shopkeeper';
 const TEST_PASSWORD = 'test-shop-password-123';
@@ -72,13 +74,19 @@ export async function createTestApp(options = {}) {
     ...options.config,
   });
 
-  const app = createApp({
-    store,
-    config,
-    apiRateLimit: options.apiRateLimit,
-    loginRateLimit: options.loginRateLimit,
-    logger: options.logger,
-  });
+  // Why: Every response goes through the OpenAPI contract check (tests/helpers/contract.js), so
+  // the whole suite also proves docs/openapi.json describes what the server really sends.
+  const app = express();
+  app.use(checkResponses());
+  app.use(
+    createApp({
+      store,
+      config,
+      apiRateLimit: options.apiRateLimit,
+      loginRateLimit: options.loginRateLimit,
+      logger: options.logger,
+    }),
+  );
 
   const token = jwt.sign({ sub: config.shopUsername }, config.jwtSecret, {
     algorithm: 'HS256',

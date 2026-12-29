@@ -14,6 +14,8 @@
     "backup": "node --env-file-if-exists=.env scripts/backup.js",
     "hash-password": "node scripts/hash-password.js",
     "bench": "node scripts/benchmark.js",
+    "openapi": "node scripts/generate-openapi.js",
+    "openapi:check": "node scripts/generate-openapi.js --check",
     "prepare": "cd .. && husky server/.husky || true"
   },
   "lint-staged": {
@@ -42,6 +44,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@seriousme/openapi-schema-validator": "^2.12.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "eslint": "^10.14.0",
     "eslint-config-prettier": "^10.0.0",
     "globals": "^17.14.0",

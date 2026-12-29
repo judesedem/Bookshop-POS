@@ -30,6 +30,7 @@ Requests flow strictly in one direction:
 - `src/services/` — Business rules, transactions, uniqueness checks, `generateId()`, and `AppError`.
 - `src/controllers/` — Thin HTTP handlers: read `req.validated.*`, call the service, send `{ data }`.
 - `src/routes/` — Express routers attaching `validate()` middleware; `index.js` mounts all `/api/v1` routers.
+- `src/openapi/` — The API contract: `responses.js` (Zod schemas for every response body), `operations.js` (one entry per route, reusing the request schemas) and `document.js` (builds `docs/openapi.json`). `tests/helpers/contract.js` checks every response in the test suite against it.
 - `src/store/` — Single-file JSON store (`init`, `read`, `transaction`, `waitForIdle`).
 - `tests/` — Vitest + Supertest tests (`tests/helpers/testApp.js` provides `createTestApp()`).
 - `scripts/seed/` — Modular sample data scripts run by `npm run seed`.
@@ -73,8 +74,9 @@ Follow these exact steps (also listed at the top of `src/services/brand.service.
 5. Create `src/controllers/<resource>.controller.js` reading only `req.validated.*`.
 6. Create `src/routes/<resource>.routes.js` with `validate()` middleware and no `DELETE` route.
 7. Mount the new router in `src/routes/index.js` under `/<resources>`.
-8. Copy `tests/brands.test.js` to `tests/<resources>.test.js` using `createTestApp()` and pass `.set(authHeader)` on every request.
-9. Create `scripts/seed/<resource>.seed.js` (copy `brands.seed.js`) and add one line for it in `scripts/seed/index.js`.
+8. Add the response schemas to `src/openapi/responses.js` and one entry per route to `src/openapi/operations.js` (copy the brand entries), then run `npm run openapi` and commit `docs/openapi.json`. `tests/openapi.test.js` fails until every route is listed, and every test fails if a response does not match.
+9. Copy `tests/brands.test.js` to `tests/<resources>.test.js` using `createTestApp()` and pass `.set(authHeader)` on every request.
+10. Create `scripts/seed/<resource>.seed.js` (copy `brands.seed.js`) and add one line for it in `scripts/seed/index.js`.
 
 ## 6. Zod 4 Notes
 
@@ -128,6 +130,7 @@ Append an entry to `docs/dev-log/<your-name>.md` after every task using this tem
 
 - Tests written for every endpoint, status code, and business rule (using `createTestApp()` and sending `authHeader` on protected requests).
 - **You personally run** `npm test`, `npm run lint`, and `npm run format:check` inside `server/` and see all three pass (do not trust an AI summary — run them yourself).
+- `docs/openapi.json` regenerated with `npm run openapi` if any endpoint, request or response changed.
 - Dev log updated in `docs/dev-log/<your-name>.md`.
 - Open a pull request into `dev` (never push directly to `main` or `dev`).
 - Run `npm run format` as your very last command after your final edit, then run `npm run format:check` again. AI assistants often leave files unformatted.
