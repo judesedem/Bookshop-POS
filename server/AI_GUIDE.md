@@ -50,6 +50,7 @@ Requests flow strictly in one direction:
 
 - Every check-and-write (like checking duplicate names before saving) MUST happen **inside** `store.transaction((draft) => { ... })` using `draft`.
 - Also check that referenced records exist (for example a `brand_id`, `level_id` or `supplier_id`) inside the same transaction, using the `draft`. Return `400 VALIDATION_ERROR` if the reference does not exist.
+- For a simple collection keyed by one ID, build the repository with `createCollectionRepository()` (`src/repositories/collection.repository.js`) instead of copying the brand repository. Use `createTextSchema()`, `phoneSchema`, `paginationQueryShape` and `searchQuerySchema` from `src/schemas/common.schema.js`, and `compareNames()` / `matchesNameOrPhone()` from `src/services/masterData.js`, so every list cleans, compares, sorts and searches text the same way.
 - **Never** read with `store.read()` and then write in a separate step (two requests could race).
 - **Never** call `store.transaction()` inside another `store.transaction()` — `async-mutex` is not re-entrant and will deadlock.
 - Return only plain JSON data from transactions (no class instances, functions, or `undefined` fields).

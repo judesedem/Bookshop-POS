@@ -26,7 +26,7 @@ npm run dev
 - `npm run lint` — Check code with ESLint.
 - `npm run format` — Format files with Prettier.
 - `npm run format:check` — Verify formatting without changing files (used in CI).
-- `npm run seed` — Populate sample data (refuses if data already exists unless you pass `npm run seed -- --force`).
+- `npm run seed` — Populate sample data through the real services: brands, levels, attributes, two suppliers, two customers, five products and one opening-stock delivery per supplier (refuses if data already exists unless you pass `npm run seed -- --force`, which skips records that already exist).
 - `npm run backup` — Copy the active data file (`DATA_FILE`, default `data/db.json`) to a validated, timestamped file in `server/backups/` and keep only the newest 14 backups.
 - `npm run hash-password -- "<password>"` — Print a `scrypt` password hash for `SHOP_PASSWORD_HASH`.
 
@@ -45,6 +45,19 @@ All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login
 **Request errors:** A JSON body over `100kb` returns `413 PAYLOAD_TOO_LARGE`, an unsupported body charset returns `415 UNSUPPORTED_MEDIA_TYPE`, and a broken URL encoding returns `400 BAD_REQUEST`, all in the standard `{ error: { code, message } }` shape.
 
 **Timestamp rule:** Client-supplied record timestamps (`delivered_at`, `sold_at`, `paid_at`, `returned_at`, `adjusted_at`) more than 5 minutes in the future are rejected with `400 VALIDATION_ERROR`. Omitting the timestamp defaults to the current server UTC time; past dates are allowed.
+
+### Master data (pick lists for every form)
+
+Records are never deleted: there is no `DELETE` route, and `PATCH { "active": false }` hides a record from pickers while keeping its history. Text fields are cleaned before saving (Unicode NFKC, invisible characters removed, repeated spaces collapsed, trimmed). Name checks ignore case, accents and spacing, so "Bic" and " BIC " clash.
+
+- **Suppliers:** `POST /api/v1/suppliers` (`name` unique, optional `phone`), `GET /api/v1/suppliers` (`?q=` name or phone, `?active=`, `?page=`, `?limit=`), `GET /api/v1/suppliers/:id`, `PATCH /api/v1/suppliers/:id` (`name`, `phone` or `null`, `active`).
+- **Customers:** `POST /api/v1/customers` (`name`, optional `phone`, `type` `"customer"` (default) or `"bookseller"`, `credit_limit` in pesewas or `null` for no limit), `GET /api/v1/customers` (`?q=` name or phone, `?type=`, `?active=`, `?page=`, `?limit=`), `GET /api/v1/customers/:id`, `PATCH /api/v1/customers/:id`. Names are not unique: show the phone to tell two customers apart.
+- **Levels:** `POST /api/v1/levels` (`name` unique, such as `"JHS 1"`), `GET /api/v1/levels` (`?active=`, whole list in natural order: JHS 2 before JHS 10), `GET /api/v1/levels/:id`, `PATCH /api/v1/levels/:id`.
+- **Attributes and values:** `POST /api/v1/attributes` (`name` unique, such as `"cover"`), `GET /api/v1/attributes` (each with its `values`; `?active=true` returns only active attributes and active values), `GET /api/v1/attributes/:id`, `PATCH /api/v1/attributes/:id`, `POST /api/v1/attributes/:id/values` (`value` unique within the attribute, such as `"thick"`), `PATCH /api/v1/attributes/:id/values/:value_id`.
+- **Products:** `POST /api/v1/products` with `type` (`"book"` needs `level_id` and no `brand_id`; `"stationery"` needs `brand_id` and no `level_id`), `name`, `supplier_id`, `selling_price` (pesewas), optional `barcode` (letters, digits or dashes; spaces are removed; unique, case-insensitive), `low_stock_level` (default `0`) and `value_ids` (at most one value per attribute). A new product starts with `quantity: 0` and `latest_cost: 0`; stock only changes through deliveries, sales, returns and adjustments, so `quantity` and `latest_cost` are never accepted. Two products may not share the same name, level, brand, supplier and attribute values (`409`, inactive products included). Responses add `level_name`, `brand_name` and `attributes` (`attribute_id`, `name`, `value_id`, `value`).
+  - `GET /api/v1/products` — Point of Sale search: `?q=` (name, barcode, level, brand or attribute value), `?barcode=`, `?type=`, `?level_id=`, `?brand_id=`, `?supplier_id=`, `?active=`, `?low_stock=` (`quantity <= low_stock_level`), `?page=`, `?limit=` (default `20`, max `100`). Sorted by name.
+  - `GET /api/v1/products/by-barcode/:barcode` — Exact lookup for a scanner; returns the product even when inactive (check `active`), or `404`.
+  - `GET /api/v1/products/:id`, `PATCH /api/v1/products/:id` (`name`, `barcode` or `null`, `level_id`, `brand_id`, `selling_price`, `low_stock_level`, `value_ids`, `active`). `type` and `supplier_id` cannot change, because supplier debt for supplier returns is worked out through the product's supplier; add a new product and hide the old one instead.
 
 ### Deliveries (stock in from suppliers)
 

@@ -27,7 +27,8 @@ Anyone who buys, including other book sellers.
 | Column | Notes |
 | --- | --- |
 | level_id / brand_id | PK |
-| name | "JHS 1" / "Vistaline" |
+| name | "JHS 1" / "Vistaline", unique |
+| active | false hides it |
 
 ### attribute, attribute_value
 Lists the shopkeeper picks from, so spelling is always the same.
@@ -36,7 +37,10 @@ Lists the shopkeeper picks from, so spelling is always the same.
 | attribute_id | PK of attribute. Examples: "type", "cover", "length" |
 | value_id | PK of attribute_value |
 | attribute_id | → attribute (on attribute_value) |
-| value | "Note 3", "thick", "30 cm" |
+| value | "Note 3", "thick", "30 cm", unique within its attribute |
+| active | false hides it (on both tables) |
+
+Attribute names are unique.
 
 ### product
 | Column | Notes |
@@ -54,7 +58,7 @@ Lists the shopkeeper picks from, so spelling is always the same.
 | low_stock_level | flag when quantity is at or below this |
 | active | false hides it from checkout |
 
-A new product starts with `quantity = 0` and `latest_cost = 0`.
+A new product starts with `quantity = 0` and `latest_cost = 0`. `type` and `supplier_id` never change after creation, because supplier debt for supplier returns is worked out through `product.supplier_id`.
 
 ### product_attribute
 | Column | Notes |
@@ -185,7 +189,7 @@ Refund = quantity × the line's `unit_price`. Stock goes back; `latest_cost` is 
 1. A sale can't take stock below 0.
 2. Total customer returns for a sale line can't exceed what was sold. Supplier returns and negative adjustments can't exceed stock on hand.
 3. Every product in a delivery must belong to that delivery's supplier.
-4. A book needs a level and no brand. Stationery needs a brand and no level. No two products may share the same name, level, brand, supplier and attribute values.
+4. A book needs a level and no brand. Stationery needs a brand and no level. No two products may share the same name, level, brand, supplier and attribute values (inactive products included; names compared ignoring case and spacing). Barcodes are unique, ignoring case.
 5. A supplier payment can't exceed the debt, and a customer payment can't exceed the balance (reject for now).
 6. A credit sale that takes a customer over their `credit_limit` shows a warning, and the shopkeeper can confirm.
 7. A sale, return, delivery or adjustment is one all-or-nothing write across every collection it touches. Write the file atomically (temp file, then rename).

@@ -504,3 +504,16 @@ How to test it:
   - Replays return `200` with the original record; reusing a key with different details returns `422`. An omitted date on a retry counts as the same request; delivery lines match regardless of order.
   - Keys are scoped to each collection (one key per endpoint), stored as `idempotency_key`, and shown in the response, matching sales.
 - **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases are in `tests/idempotency.test.js`; existing POST tests now send `Idempotency-Key`.
+
+## 2026-12-29 — Review fix F2: master-data endpoints and seed data
+
+- **Files created or changed:** `server/src/{schemas,repositories,services,controllers,routes}/` for `supplier`, `customer`, `level`, `attribute` and `product` (new), `server/src/repositories/collection.repository.js`, `server/src/schemas/common.schema.js`, `server/src/services/masterData.js`, `server/src/utils/text.js` (new), `server/src/routes/index.js`, `server/scripts/seed/masterData.seed.js` (new), `server/scripts/seed/index.js`, `server/tests/masterData.test.js` (new), `server/README.md`, `server/AI_GUIDE.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Added suppliers, customers, levels, attributes (with values) and products, following the brands template: `POST`, `GET` list, `GET /:id`, `PATCH`, and no `DELETE` (hide with `active: false`). Without them no supplier, product or customer could be created through the API, so every shop workflow was blocked.
+  - Products expose the Point of Sale search (`q`, filters, paging) and an exact `GET /products/by-barcode/:barcode` for scanners. Responses include level, brand and attribute names so the till needs no extra calls.
+  - Product `quantity` and `latest_cost` are never accepted: stock only moves through deliveries, sales, returns and adjustments, so every unit has a record. `type` and `supplier_id` are fixed after creation, because supplier debt for supplier returns is derived through `product.supplier_id`.
+  - Rule 4 uniqueness counts inactive products and compares names ignoring case, accents and spacing. Pasted invisible characters are stripped, so "Bic" and "Bic\u200b" cannot both exist.
+  - Customer names are not unique (two "Kofi"s are normal); phone search matches on digits.
+  - Added `active` to levels, attributes and attribute values, matching every other pick list.
+  - `npm run seed` now creates realistic sample data through the real services, including one opening-stock delivery per supplier, and `--force` re-runs never double anything.
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check`. The last test in `tests/masterData.test.js` runs a whole shop day through the API only.

@@ -8,10 +8,26 @@
 
 import { COLLECTION_NAMES, store } from '../../src/store/index.js';
 import { seedBrands } from './brands.seed.js';
+import {
+  seedAttributes,
+  seedCustomers,
+  seedLevels,
+  seedOpeningStock,
+  seedProducts,
+  seedSuppliers,
+} from './masterData.seed.js';
 
 // Why: Keep seeders in an ordered list so parent records (like brands, levels, suppliers)
 // are always created before child records (like products or deliveries) that reference them.
-const SEEDERS = [seedBrands];
+const SEEDERS = [
+  seedBrands,
+  seedLevels,
+  seedAttributes,
+  seedSuppliers,
+  seedCustomers,
+  seedProducts,
+  seedOpeningStock,
+];
 
 /**
  * Check whether any collection in the initialized store already contains at least one record.
