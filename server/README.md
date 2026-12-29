@@ -8,7 +8,7 @@ This folder contains the Node.js and Express backend for the Bookshop POS projec
 
 ## Local setup
 
-Requires Node.js 22.13.0 or newer. Run in a terminal (macOS, Linux, or Git Bash on Windows):
+Requires Node.js 22.14.0 or newer (the SQLite driver crashes on 22.13 and older). Run in a terminal (macOS, Linux, or Git Bash on Windows):
 
 ```bash
 cd server

@@ -1,5 +1,5 @@
 # Purpose: Run automated backend checks (lint, format, tests, security audit) on PRs and pushes.
-# Runs on both our minimum supported Node version (22.13.0) and the current Node LTS release.
+# Runs on both our minimum supported Node version (22.14.0) and the current Node LTS release.
 
 name: Server CI
 
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ['22.13.0', 'lts/*']
+        node-version: ['22.14.0', 'lts/*']
 
     steps:
       - name: Checkout repository

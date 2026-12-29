@@ -8,7 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createStore } from '../src/store/index.js';
-import { SCHEMA_VERSION, createSqliteStore } from '../src/store/sqliteStore.js';
+import {
+  SCHEMA_VERSION,
+  createSqliteStore,
+  isSupportedNodeVersion,
+} from '../src/store/sqliteStore.js';
 
 const SUPPLIER = { supplier_id: 'supplier-1', name: 'Accra Books', phone: null, active: true };
 
@@ -218,6 +222,17 @@ describe('SQLite store', () => {
     db.pragma(`user_version = ${SCHEMA_VERSION + 1}`);
     db.close();
     await expect(openStore()).rejects.toThrow(/newer version of the server/);
+  });
+});
+
+describe('isSupportedNodeVersion()', () => {
+  it('accepts 22.14.0 and newer and refuses the versions the driver crashes on', () => {
+    for (const version of ['22.14.0', '22.14.1', '22.23.5', '23.0.0', '26.1.0']) {
+      expect(isSupportedNodeVersion(version)).toBe(true);
+    }
+    for (const version of ['22.13.0', '22.13.9', '22.2.0', '21.99.0', '20.18.0']) {
+      expect(isSupportedNodeVersion(version)).toBe(false);
+    }
   });
 });
 

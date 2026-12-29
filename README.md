@@ -30,7 +30,7 @@ client/   React front end (not started yet; this folder does not exist)
 
 ## Getting started
 
-You need [Node.js](https://nodejs.org) 22.13.0 or newer (the current LTS works) and Git. The commands below are for a terminal: macOS or Linux, or Git Bash on Windows.
+You need [Node.js](https://nodejs.org) 22.14.0 or newer (the current LTS works) and Git. The commands below are for a terminal: macOS or Linux, or Git Bash on Windows.
 
 ```bash
 git clone https://github.com/judesedem/Bookshop-POS.git

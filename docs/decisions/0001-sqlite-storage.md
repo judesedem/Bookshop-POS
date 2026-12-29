@@ -50,4 +50,5 @@ Measured with `npm run bench` at 100,000 sales (median of 5 runs):
 - Memory use is unchanged: every record is still loaded at start. If that becomes a problem, option 3 can be done one repository at a time, since the tables already hold one record per row.
 - A new collection needs an entry in `RECORD_KEYS` and a schema version bump (see `server/AI_GUIDE.md`, Store Rules).
 - Restoring a backup must delete the old `-wal` and `-shm` files first (see `server/README.md`, Backup & restore).
+- The minimum Node.js version rose from 22.13.0 to 22.14.0: `better-sqlite3` 13 crashes on 22.13. The store checks the version before opening the database.
 - The database file can be opened with any SQLite tool for inspection. Only the server may write to it.

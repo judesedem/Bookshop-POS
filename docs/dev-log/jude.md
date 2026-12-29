@@ -682,3 +682,13 @@ How to test it:
   - **Still open:** confirm the storage choice with the lecturer (data model, "Open items").
 - **How to test:** `cd server && npm test && TEST_STORE=json npm test && npm run lint && npm run format:check && npm run openapi:check && npm run bench`.
 - **Upgrading an existing install:** see "Moving from the JSON file to SQLite" in `server/README.md`.
+
+## 2026-12-29 — Minimum Node.js is now 22.14.0
+
+- **Files changed:** `server/src/store/sqliteStore.js`, `server/tests/sqliteStore.test.js`, `server/package.json`, `server/package-lock.json`, `.github/workflows/ci.yml`, `server/README.md`, `README.md`, `docs/decisions/0001-sqlite-storage.md`, `docs/dev-log/jude.md`
+- **What broke:** CI on Node 22.13.0 crashed every test worker with a segmentation fault after the SQLite commit. Reproduced locally: `better-sqlite3` 13.2.0 loads on Node 22.13.0 but crashes the process at `new Database()`, although its `engines` field says `>=22`. Node 22.14.0, 22.15.0 and 22.18.0 work.
+- **Decisions and why:**
+  - Raised the minimum from 22.13.0 to 22.14.0 (February 2025, same LTS line) and kept `better-sqlite3` 13, the maintained major version. `better-sqlite3` 12.11.1 does work on 22.13.0, but it would start the project on an outdated driver and an older SQLite, to support a Node patch release that has had security fixes since.
+  - The SQLite store checks the Node version before opening the database, and refuses with a clear message instead of crashing (tested on a real 22.13.0). `engine-strict` in `.npmrc` was tried and dropped: `lint-staged` (dev only) declares `>=22.22.1`, so it would block `npm ci` on every supported version below that.
+  - CI now tests 22.14.0 and `lts/*`.
+- **How to test:** `cd server && npm test`. On Node 22.13, starting the server prints the version message.

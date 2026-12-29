@@ -19,6 +19,27 @@ import {
 /** Bump when the table layout changes, and add the upgrade step to migrate(). */
 export const SCHEMA_VERSION = 1;
 
+/** Oldest Node.js version the SQLite driver works on (keep in step with package.json "engines"). */
+export const MIN_NODE_VERSION = '22.14.0';
+
+/**
+ * Check a Node.js version against MIN_NODE_VERSION.
+ *
+ * @param {string} version - Version such as "22.13.0" (process.versions.node).
+ * @returns {boolean} True when the version is new enough.
+ */
+export function isSupportedNodeVersion(version) {
+  const parts = (value) => value.split('.').map((part) => Number.parseInt(part, 10));
+  const actual = parts(version);
+  const minimum = parts(MIN_NODE_VERSION);
+  for (let index = 0; index < minimum.length; index += 1) {
+    if (actual[index] !== minimum[index]) {
+      return actual[index] > minimum[index];
+    }
+  }
+  return true;
+}
+
 /**
  * The fields that identify a record in each collection (its primary key in docs/data-model.md).
  * Line items use two fields: a sale or delivery never lists the same product twice.
@@ -195,6 +216,13 @@ export function createSqliteStore({ filePath, legacyJsonFile = null }) {
   }
 
   async function init() {
+    // Why: better-sqlite3 13 installs on Node 22.13 and older but crashes the whole process
+    // (segmentation fault) at the first database call. Stop with a clear message instead.
+    if (!isSupportedNodeVersion(process.versions.node)) {
+      throw new Error(
+        `The SQLite store needs Node.js ${MIN_NODE_VERSION} or newer; this is ${process.versions.node}. Update Node.js (the current LTS works).`,
+      );
+    }
     const isNew = !fs.existsSync(resolvedFilePath);
     // Why: Starting an empty database next to a JSON data file would look like all the shop's
     // records had vanished. Stop and say how to move them across instead.
