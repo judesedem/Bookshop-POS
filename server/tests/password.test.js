@@ -118,4 +118,14 @@ describe('Cache-Control on the API', () => {
       expect(res.headers['cache-control']).toBe('no-store');
     }
   });
+
+  it('accepts a lower cost override for tests and rejects an invalid one', async () => {
+    const fast = await hashPassword('pw', { params: { N: 2 ** 14, r: 8, p: 1 } });
+    expect(fast).toMatch(/^scrypt\$N=16384,r=8,p=1\$/);
+    expect(await verifyPassword('pw', fast)).toBe(true);
+    expect(needsRehash(fast)).toBe(true);
+    await expect(hashPassword('pw', { params: { N: 1000, r: 8, p: 1 } })).rejects.toThrow(
+      'Invalid scrypt cost parameters.',
+    );
+  });
 });

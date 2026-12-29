@@ -14,8 +14,11 @@ const TEST_USERNAME = 'shopkeeper';
 const TEST_PASSWORD = 'test-shop-password-123';
 const TEST_JWT_SECRET = 'test-only-jwt-secret-must-be-at-least-32-chars';
 
-// Why: Hashing with scrypt takes a few milliseconds; caching the test hash once per test
-// file keeps the Vitest suite fast without weakening real password verification.
+// Why: Production scrypt costs about 0.3 s per login by design, and some suites log in a dozen
+// times, which times out on slow CI runners. Tests hash the shopkeeper password at a lower cost
+// (the dummy hash follows it), the way Django and Rails use fast hashers in tests. Production
+// cost is covered by tests/password.test.js. The hash is also cached once per test file.
+const TEST_SCRYPT_PARAMS = Object.freeze({ N: 2 ** 14, r: 8, p: 1 });
 let cachedPasswordHashPromise = null;
 
 /**
@@ -25,7 +28,7 @@ let cachedPasswordHashPromise = null;
  */
 function getTestPasswordHash() {
   if (!cachedPasswordHashPromise) {
-    cachedPasswordHashPromise = hashPassword(TEST_PASSWORD);
+    cachedPasswordHashPromise = hashPassword(TEST_PASSWORD, { params: TEST_SCRYPT_PARAMS });
   }
   return cachedPasswordHashPromise;
 }

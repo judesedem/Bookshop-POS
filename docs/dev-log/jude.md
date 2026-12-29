@@ -3,6 +3,7 @@
 ## 2026-11-12 — Stage 1: Project setup
 
 Files created:
+
 - server/package.json
 - server/.env.example
 - server/.gitignore
@@ -11,15 +12,18 @@ Files created:
 - server/README.md
 
 Files changed:
+
 - None
 
 What it does:
+
 - Sets up the backend project structure for the Bookshop POS server.
 - Adds the required scripts for development, testing, linting, and formatting.
 - Prepares environment handling and ignores local runtime files.
 - Documents how to install and run the backend.
 
 How to test it:
+
 - Open a terminal in the project root.
 - Run `cd server`
 - Run `npm install`
@@ -28,6 +32,7 @@ How to test it:
 - Run `npm run dev`
 
 Assumptions:
+
 - Node.js LTS is installed on the machine.
 - The backend is being developed within the Bookshop-POS repository.
 - The project will be extended in later stages with the Express app, data store, and domain routes.
@@ -35,42 +40,52 @@ Assumptions:
 ## 2026-11-12 — ESLint 9 flat config migration
 
 Files created:
+
 - server/eslint.config.js
 
 Files changed:
+
 - server/package.json
 
 Files removed:
+
 - server/.eslintrc.cjs
 
 What it does:
+
 - Migrates the project from ESLint 8 classic config to ESLint 9 flat config.
 - Uses the recommended JavaScript rules from `@eslint/js`.
 - Adds Node and ES2022 globals via `globals`.
 - Prevents Prettier and ESLint from fighting by enabling `eslint-config-prettier`.
 
 How to test it:
+
 - Run `cd server`
 - Run `npm install`
 - Run `npm run lint`
 
 Assumptions:
+
 - The backend remains in a JavaScript ES module project.
 - The repository does not yet have source files that require rules beyond the default recommended set.
 
 ## 2026-11-12 — Package and lint adjustments
 
 Files created:
+
 - None
 
 Files changed:
+
 - server/package.json
 - server/eslint.config.js
 
 Files removed:
+
 - None
 
 What it does:
+
 - Updates the start script to use `--env-file-if-exists=.env`, while keeping the dev script unchanged.
 - Adds the Node engine requirement matching the installed environment.
 - Adds a format check script for Prettier validation.
@@ -78,6 +93,7 @@ What it does:
 - Keeps the package configuration aligned with the current local runtime.
 
 How to test it:
+
 - Run `cd server`
 - Run `node -p "process.version"`
 - Run `npm outdated`
@@ -85,29 +101,35 @@ How to test it:
 - Run `npm run format:check`
 
 Assumptions:
+
 - The project is intended to run on the Node version currently installed in this environment.
 - Dependencies are intentionally left unchanged until the team decides whether to upgrade them.
 
 ## 2026-11-12 — Dependency upgrade and lint verification
 
 Files created:
+
 - None
 
 Files changed:
+
 - server/package.json
 - server/eslint.config.js
 - docs/dev-log/jude.md
 
 Files removed:
+
 - None
 
 What it does:
+
 - Updates the package engine requirement to the requested minimum of Node 22.13.0.
 - Upgrades the targeted dependencies to their latest versions, while keeping pino on 9 and pino-http on 10.
 - Keeps ESLint and Prettier working together through the flat config plus `eslint-config-prettier`.
 - Prepares the project for verification with formatting and lint checks.
 
 How to test it:
+
 - Run `cd server`
 - Run `npm install`
 - Run `npm run format`
@@ -115,13 +137,14 @@ How to test it:
 - Run `npm run format:check`
 
 Assumptions:
+
 - The local environment is using Node 22.x, which satisfies the project engine range.
 - The package manager may print engine warnings for `write-file-atomic` if the runtime falls below its stricter minimum.
-
 
 ## 2026-11-19 — Stage 2: App core
 
 Files created:
+
 - server/src/errors/AppError.js
 - server/src/utils/logger.js
 - server/src/middleware/validate.js
@@ -135,12 +158,15 @@ Files created:
 - server/tests/app.test.js
 
 Files changed:
+
 - docs/dev-log/jude.md
 
 Files removed:
+
 - None
 
 What it does:
+
 - Builds the Express 5 application factory (`createApp`) with `helmet`, `cors`, `pino-http` logging, JSON body parsing, a `/api/v1` router, a 404 handler, and one central error handler.
 - Adds the `GET /api/v1/health` endpoint following the `routes -> controllers` convention and `{ "data": ... }` response envelope.
 - Adds `src/server.js` to validate `PORT` from the environment (defaulting to `3000`) and start listening.
@@ -148,6 +174,7 @@ What it does:
 - Adds automated Vitest + Supertest checks covering health, 404s, malformed JSON, Zod 4 validation, and central error handling.
 
 How to test it:
+
 - Run `cd server`
 - Run `npm test`
 - Run `npm run lint`
@@ -157,19 +184,21 @@ How to test it:
 - Check 404 handling with `curl http://localhost:3000/api/v1/unknown`
 
 Assumptions:
+
 - `docs/db schema` is the active data model reference (no separate `docs/data-model.md` exists yet).
 - Domain layers (`services/`, `repositories/`, `schemas/`, and the JSON data store) will be added in later stages.
-
 
 ## 2026-11-30 — Stage 3: JSON data store and Part A fixes
 
 Files created:
+
 - server/src/store/jsonStore.js
 - server/src/store/index.js
 - server/src/utils/id.js
 - server/tests/store.test.js
 
 Files changed:
+
 - server/src/middleware/validate.js
 - server/tests/app.test.js
 - server/.env.example
@@ -178,9 +207,11 @@ Files changed:
 - docs/dev-log/jude.md
 
 Files renamed:
+
 - docs/db schema -> docs/data-model.md
 
 What it does:
+
 - Keeps validated request data in one consistent place (`req.validated.body`, `req.validated.query`, `req.validated.params`) instead of also writing back to `req.body`, so controllers never have to guess where validated input lives.
 - Formats `server/README.md` so `npm run format:check` passes across the whole `server/` folder, and renames `docs/db schema` to `docs/data-model.md` with `git mv`.
 - Adds a single-file JSON data store (`src/store/`) backed by `DATA_FILE` (default `data/db.json`, auto-creating `data/` which remains git-ignored). It holds all 17 collections plus `counters: { bill_no: 0 }`, fills in missing collections from older files, and fails loudly without overwriting if the file is corrupted.
@@ -190,6 +221,7 @@ What it does:
 - Updates `src/server.js` to run `await store.init()` before listening and handle `SIGTERM`/`SIGINT` gracefully by closing the HTTP server and waiting for any running transaction to finish before exiting.
 
 How to test it:
+
 - Run `cd server`
 - Run `npm test`
 - Run `npm run lint`
@@ -197,13 +229,14 @@ How to test it:
 - Start the server with `npm start` (or `npm run dev` with `.env`) and confirm `data/db.json` is created automatically, then press `Ctrl+C` to observe graceful shutdown.
 
 Assumptions:
+
 - Money values remain integer pesewas and IDs are server-generated UUIDs.
 - Repositories and domain services in later stages will read via `store.read(...)` and make multi-collection updates inside a single `store.transaction(...)`.
-
 
 ## 2026-11-30 — Stage 4: Brands template feature
 
 Files created:
+
 - server/src/schemas/brand.schema.js
 - server/src/repositories/brand.repository.js
 - server/src/services/brand.service.js
@@ -212,14 +245,17 @@ Files created:
 - server/tests/brands.test.js
 
 Files changed:
+
 - server/src/app.js
 - server/src/routes/index.js
 - docs/dev-log/jude.md
 
 Files removed:
+
 - None
 
 What it does:
+
 - Implements the full layered `/api/v1/brands` feature (`POST /brands`, `GET /brands`, `GET /brands/:id`, `PATCH /brands/:id`) as the copyable template for every future resource.
 - Uses `docs/data-model.md` fields (`brand_id`, `name`, `active`) with Zod 4 validation (`z.strictObject`, `z.uuid`, `error`, `?active=true|false` boolean transform) and no DELETE endpoint.
 - Keeps data access (`brand.repository.js`), business rules (`brand.service.js`), and HTTP handling (`brand.controller.js`) cleanly separated, with case-insensitive uniqueness checks running inside `store.transaction()`.
@@ -228,6 +264,7 @@ What it does:
 - Adds Supertest integration tests in `tests/brands.test.js` covering create, validation errors, case-insensitive 409 conflicts, list/filter, get by ID, 404s, patch name/active/conflicts/empty body, and disk persistence across store reloads.
 
 How to test it:
+
 - Run `cd server`
 - Run `npm test`
 - Run `npm run lint`
@@ -235,13 +272,14 @@ How to test it:
 - Start the server with `npm start` and exercise `/api/v1/brands` with `curl`.
 
 Assumptions:
+
 - Brands are never deleted; setting `active: false` via `PATCH` hides a brand instead.
 - Teammates will copy this exact 5-file + test pattern for `levels`, `suppliers`, `customers`, and other resources.
-
 
 ## 2026-11-30 — Stage 5: Automation and shared helpers
 
 Files created:
+
 - server/tests/helpers/testApp.js
 - server/.husky/pre-commit
 - .github/workflows/ci.yml
@@ -249,6 +287,7 @@ Files created:
 - server/scripts/seed/index.js
 
 Files changed:
+
 - server/tests/brands.test.js
 - server/package.json
 - server/package-lock.json
@@ -256,9 +295,11 @@ Files changed:
 - docs/dev-log/jude.md
 
 Files removed:
+
 - None
 
 What it does:
+
 - Adds a shared `createTestApp()` helper in `server/tests/helpers/testApp.js` so every resource test suite gets an isolated temp-file store and Express app in one line, and refactors `server/tests/brands.test.js` to use it.
 - Adds Husky (`^9.1.7`) and `lint-staged` (`^17.6.3`) as dev dependencies with `server/.husky/pre-commit` so every `git commit` from the repo root automatically runs Prettier (`--write`) and ESLint (`--fix`) on staged files in `server/`. The `prepare` script (`cd .. && husky server/.husky || true`) installs the hook automatically when teammates run `cd server && npm install` after cloning, and exits cleanly without failing when `.git` is absent (such as in CI or non-git builds).
 - Adds `.github/workflows/ci.yml` at the repository root to run `npm ci`, `npm run lint`, `npm run format:check`, `npm test`, and `npm audit --omit=dev --audit-level=high` inside `server/` on PRs and pushes to `main` and `dev`, across Node 22.13.0 and current LTS.
@@ -266,6 +307,7 @@ What it does:
 - Updates `server/README.md` with the Scripts list, `DATA_FILE` env var, and pre-commit hook explanation.
 
 How to test it:
+
 - Run `cd server`
 - Run `npm test`
 - Run `npm run lint`
@@ -274,55 +316,64 @@ How to test it:
 - After cloning the repo, a teammate runs `cd server && npm install`, which triggers the `prepare` script and sets Git's `core.hooksPath` to `server/.husky/_` automatically.
 
 Assumptions:
+
 - `server/.husky/pre-commit` is committed with executable permissions (`chmod +x`), while Husky's generated `server/.husky/_/` folder remains git-ignored.
 - Teammates will add future resource seeders by copying `scripts/seed/brands.seed.js` and registering them in `SEEDERS` inside `scripts/seed/index.js`.
-
 
 ## 2026-11-30 — Stage 6: Latest-cost data model update and shared AI guide
 
 Files created:
+
 - server/AI_GUIDE.md
 
 Files changed:
+
 - docs/data-model.md
 - docs/dev-log/jude.md
 
 Files removed:
+
 - None
 
 What it does:
+
 - Updates `docs/data-model.md` from average cost (v3) to latest cost (v4): renames `product.average_cost` to `product.latest_cost`, removes the average-cost blending formula, documents that deliveries replace `latest_cost` and sales copy `latest_cost` into `sale_item.unit_cost`, updates stock value to `quantity × latest_cost`, adds a note that sale profit is approximate when supplier prices change, and keeps the supplier debt rule unchanged.
 - Adds `server/AI_GUIDE.md` (under 200 lines) as the shared playbook for junior teammates and AI assistants, grounded directly in `src/`, `tests/`, `scripts/seed/`, and the `brands` template slice.
 
 How to test it:
+
 - Review `git diff docs/data-model.md` and confirm no references to average cost remain.
 - Read `server/AI_GUIDE.md` and verify all 11 sections match the real codebase.
 - Run `cd server && npm run format:check` and confirm it passes.
 
 Assumptions:
+
 - No runtime code or packages were changed in this stage.
 - Future implementation of deliveries, sales, and stock value calculations will follow the v4 latest-cost rules in `docs/data-model.md`.
-
 
 ## 2026-11-30 — Stage 6 follow-up: Refine server/AI_GUIDE.md
 
 Files created:
+
 - None
 
 Files changed:
+
 - server/AI_GUIDE.md
 - docs/dev-log/jude.md
 
 What it does:
+
 - Clarifies `server/AI_GUIDE.md` with UTC ISO date format, in-transaction foreign-key reference checks (`400 VALIDATION_ERROR`), step 9 for resource seed scripts, tighter lane rules (allowing the one line in `scripts/seed/index.js`, protecting `docs/data-model.md`, and forbidding unsolicited refactoring), a dedicated Git Workflow section, and a final `npm run format` + `npm run format:check` step in Definition of Done.
 
 How to test it:
-- Run `cd server && npm run format && npm run format:check` and confirm `server/AI_GUIDE.md` stays under 200 lines.
 
+- Run `cd server && npm run format && npm run format:check` and confirm `server/AI_GUIDE.md` stays under 200 lines.
 
 ## 2026-11-30 — Stage 7: Shopkeeper authentication and CORS allowlist
 
 Files created:
+
 - server/src/config/env.js
 - server/src/utils/password.js
 - server/scripts/hash-password.js
@@ -334,6 +385,7 @@ Files created:
 - server/tests/auth.test.js
 
 Files changed:
+
 - server/package.json
 - server/package-lock.json
 - server/.env.example
@@ -349,9 +401,11 @@ Files changed:
 - docs/dev-log/jude.md
 
 Files removed:
+
 - None
 
 What it does:
+
 - Adds single-shopkeeper authentication using `jsonwebtoken` (HS256 only) and Node's built-in `crypto.scrypt` with random salts and `timingSafeEqual` verification, plus `npm run hash-password` (`scripts/hash-password.js`) to generate `SHOP_PASSWORD_HASH`.
 - Adds `POST /api/v1/auth/login` (rate-limited with `express-rate-limit` to 10 attempts per 15 minutes per IP, returning `429 RATE_LIMITED` in our standard error shape, and running scrypt even on unknown usernames so timing and the `401 UNAUTHORIZED` message match) and `GET /api/v1/auth/me`.
 - Mounts `requireAuth` once in `src/routes/index.js` so every route under `/api/v1` except `GET /health` and `POST /auth/login` is protected automatically.
@@ -359,12 +413,12 @@ What it does:
 - Extends `createTestApp()` to return `authHeader`, updates `tests/brands.test.js` and `tests/app.test.js`, adds `tests/auth.test.js`, and updates `server/AI_GUIDE.md`, `server/README.md`, and `server/.env.example`.
 
 How to test it:
+
 - Run `cd server`
 - Run `npm test`
 - Run `npm run lint`
 - Run `npm run format:check`
 - Generate a password hash with `npm run hash-password -- "your-password"` and set `JWT_SECRET`, `SHOP_USERNAME`, and `SHOP_PASSWORD_HASH` in `.env`, then test `POST /api/v1/auth/login` and `GET /api/v1/auth/me`.
-
 
 ## 2026-12-01 — Stage 8: Deliveries (stock in from suppliers)
 
@@ -375,12 +429,15 @@ How to test it:
   - Computed delivery `total` on the server in integer pesewas and used `z.strictObject` so client-supplied totals or unknown fields are rejected with `400`.
   - Returned paginated list responses as `{ data: [...], meta: { page, limit, total, total_pages } }` sorted newest-first, with `limit` defaulting to `20` and capped at `100`.
   - Added "A new product starts with `quantity = 0` and `latest_cost = 0`." to `docs/data-model.md`.
+
 ## 2026-12-01 — Stage 7b: Security hardening of auth and API layer
 
 Files created:
+
 - server/src/middleware/rateLimit.js
 
 Files changed:
+
 - server/src/config/env.js
 - server/src/controllers/auth.controller.js
 - server/src/middleware/requireAuth.js
@@ -394,9 +451,11 @@ Files changed:
 - docs/dev-log/jude.md
 
 Files removed:
+
 - None
 
 What it does:
+
 - Logs every failed login and every rejected token at `warn` level with Pino (`request_id`, `ip`, and a short `reason`), never logging passwords or tokens.
 - Adds a general `/api/v1` rate limiter (default 300 requests/minute per IP) alongside the stricter login limiter (default 10 attempts/15 minutes per IP), both configurable via `RATE_LIMIT_MAX` and `LOGIN_RATE_LIMIT_MAX` and returning `429 RATE_LIMITED` in our standard error shape.
 - Adds `TRUST_PROXY` (default `false`) applied via `app.set('trust proxy', ...)` so per-IP rate limiting works accurately behind hosting reverse proxies.
@@ -404,11 +463,11 @@ What it does:
 - Adds a "Security notes" section to `server/README.md` covering what is protected and known limits, updates `server/.env.example`, and adds tests for warn-level auth logging without secrets, general 429 rate limiting, and production startup checks.
 
 How to test it:
+
 - Run `cd server`
 - Run `npm test`
 - Run `npm run lint`
 - Run `npm run format:check`
-
 
 ## 2026-12-01 — Logging cleanup and login rate-limit refinement
 
@@ -418,7 +477,6 @@ How to test it:
   - Added compact `pino-http` serializers (`req: { id, method, url, ip }`, `res: { statusCode }`, keeping `responseTime` and `Authorization` redaction) and logged healthy `GET /api/v1/health` checks at `debug` level so routine uptime pings do not flood info logs (failed health checks still log normally).
   - Exempted `GET /api/v1/health` from the general `/api/v1` rate limiter for hosting uptime probes, and set `skipSuccessfulRequests: true` on the login limiter so only failed login attempts count toward the 10-attempt lockout.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
-
 
 ## 2026-12-01 — Stage 9: Supplier payments, supplier returns, and supplier balances
 
@@ -430,7 +488,6 @@ How to test it:
   - Kept payments and returns strictly append-only (no `PUT`, `PATCH`, or `DELETE`) and left `product.latest_cost` untouched on supplier returns.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
 
-
 ## 2026-12-01 — Stage 10: Sales (point of sale core)
 
 - **Files created or changed:** `server/src/schemas/sale.schema.js`, `server/src/repositories/sale.repository.js`, `server/src/services/sale.service.js`, `server/src/controllers/sale.controller.js`, `server/src/routes/sale.routes.js`, `server/src/routes/index.js`, `server/tests/sales.test.js`, `server/README.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
@@ -440,7 +497,6 @@ How to test it:
   - Copied `product.selling_price` into `sale_item.unit_price` and `product.latest_cost` into `sale_item.unit_cost` at sale time so later price or cost changes never alter past receipts or profit calculations.
   - Made `amount_paid` optional (defaulting to full `total` for walk-in cash sales), rejected `amount_paid > total` (`400`), and required an active `customer_id` whenever `amount_paid < total` (credit sale). Left `payment_method` out because `docs/data-model.md` does not include it yet.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
-
 
 ## 2026-12-01 — Stage 11: Customer payments, balances, and credit-limit warning
 
@@ -452,7 +508,6 @@ How to test it:
   - Added a non-blocking `warnings: [{ code: 'CREDIT_LIMIT_EXCEEDED', message, credit_limit, balance_owed }]` response field to `POST /api/v1/sales` when a credit sale pushes a customer with a `credit_limit` over their limit, omitting `warnings` when none apply and on `200` idempotent replays.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
 
-
 ## 2026-12-01 — Stage 12: Credit-limit 0 fix, sale returns, and stock adjustments
 
 - **Files created or changed:** `server/src/schemas/saleReturn.schema.js`, `server/src/repositories/saleReturn.repository.js`, `server/src/services/saleReturn.service.js`, `server/src/controllers/saleReturn.controller.js`, `server/src/routes/saleReturn.routes.js`, `server/src/schemas/stockAdjustment.schema.js`, `server/src/repositories/stockAdjustment.repository.js`, `server/src/services/stockAdjustment.service.js`, `server/src/controllers/stockAdjustment.controller.js`, `server/src/routes/stockAdjustment.routes.js`, `server/src/repositories/customerBalance.repository.js`, `server/src/services/customerBalance.service.js`, `server/src/services/customerPayment.service.js`, `server/src/services/sale.service.js`, `server/src/routes/index.js`, `server/tests/returnsAdjustments.test.js`, `server/README.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
@@ -463,7 +518,6 @@ How to test it:
   - Implemented `stock_adjustment` with signed non-zero integer `quantity`, strict reason enum (`"damaged" | "lost" | "stocktake"`), non-negative stock guard (`409`), and server-snapshotted `unit_cost = product.latest_cost`.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
 
-
 ## 2026-12-01 — Stage 13: Read-only reports and dashboard
 
 - **Files created or changed:** `server/src/utils/dates.js`, `server/src/schemas/report.schema.js`, `server/src/repositories/report.repository.js`, `server/src/services/report.service.js`, `server/src/controllers/report.controller.js`, `server/src/routes/report.routes.js`, `server/src/routes/index.js`, `server/tests/reports.test.js`, `server/README.md`, `docs/dev-log/jude.md`
@@ -473,7 +527,6 @@ How to test it:
   - Reused `computeSupplierBalanceFromData()` and `computeCustomerBalanceFromData()` inside `computeDebts()` (summing only positive balances across active and inactive accounts) and composed `computeDashboard()` directly from the other pure report functions.
   - Kept every monetary figure in integer pesewas with no floats, and exported all pure report calculation functions for direct unit testing alongside Supertest HTTP tests.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format:check`.
-
 
 ## 2026-12-02 — Stage 14: Backend hardening and cleanup
 
@@ -585,3 +638,14 @@ How to test it:
   - `Cache-Control: no-store` on every `/api/v1` response, set before the rate limiter so `401`, `404` and `429` carry it too.
   - `npm audit fix` cleared the dev-only `cross-spawn` and `minimatch` advisories. Run without limits, it pulled `minimatch@11.0.30`, published the day before. I redid it with `--before=2026-12-22` so every new dependency is at least a week old (a minimum-release-age guard against compromised fresh releases). All changes are ESLint tooling; nothing shipped changed.
 - **How to test:** `cd server && npm test && npm run lint && npm audit`. If your `.env` hash was made before this change, the server logs a warning: run `npm run hash-password` and replace `SHOP_PASSWORD_HASH`.
+
+## 2026-12-29 — Fast password hashing in tests (CI timeout fix)
+
+- **Files changed:** `server/src/utils/password.js`, `server/tests/helpers/testApp.js`, `server/tests/password.test.js`, `docs/dev-log/jude.md`
+- **What broke:** on the release PR (#22), two auth tests timed out on Node `lts/*` (v26). They log in 10–12 times in a row, and at the new production cost (about 0.3 s per login) that passed locally but went over Vitest's 5 s limit on the slower CI runner.
+- **Decisions and why:**
+  - Tests now hash the shopkeeper password at N = 2^14 through a `params` option on `hashPassword()`. The dummy hash follows the stored hash's cost, so the unknown-user path stays equally cheap. This is the usual approach: Django and Rails also switch to fast hashers in tests.
+  - Production is unchanged. Only the test helper passes the option; the server and `npm run hash-password` always use `SCRYPT_PARAMS`, and `tests/password.test.js` still checks the production cost.
+  - The override is checked against the same bounds as stored hashes (now one shared `areValidScryptParams()`), so it can never make a hash that login would refuse.
+  - I did not raise the test timeout: that would hide the cost instead of removing it.
+- **How to test:** `cd server && npm test`. The auth suite takes about 1.4 s.

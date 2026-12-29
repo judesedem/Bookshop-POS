@@ -67,6 +67,25 @@ function isPowerOfTwo(value) {
 }
 
 /**
+ * Check scrypt cost parameters against the bounds this module accepts.
+ *
+ * @param {{ N: number, r: number, p: number }} params - Candidate cost parameters.
+ * @returns {boolean} True when N, r and p are all within bounds.
+ */
+function areValidScryptParams({ N, r, p }) {
+  return (
+    isPowerOfTwo(N) &&
+    N <= MAX_N &&
+    Number.isInteger(r) &&
+    r >= 1 &&
+    r <= MAX_R &&
+    Number.isInteger(p) &&
+    p >= 1 &&
+    p <= MAX_P
+  );
+}
+
+/**
  * Derive a scrypt key asynchronously so hashing does not block the Node.js event loop.
  *
  * @param {string} password - Plaintext password to derive a key from.
@@ -93,15 +112,22 @@ function deriveKey(password, saltHex, params) {
  * Hash a plaintext password with a fresh random salt using scrypt.
  *
  * @param {string} password - Plaintext password to hash.
+ * @param {{ params?: { N: number, r: number, p: number } }} [options] - Cost override. Only the
+ *   test suite passes one, to keep repeated logins fast; production always uses SCRYPT_PARAMS.
  * @returns {Promise<string>} Formatted hash string: scrypt$N=...,r=...,p=...$<salt>$<hash>.
  */
-export async function hashPassword(password) {
+export async function hashPassword(password, { params: costOverride } = {}) {
   if (typeof password !== 'string' || password.length === 0) {
     throw new Error('Password must be a non-empty string.');
   }
 
+  const params = { ...(costOverride ?? SCRYPT_PARAMS) };
+  // Why: Same bounds as stored hashes, so an override never makes a hash that login refuses.
+  if (!areValidScryptParams(params)) {
+    throw new Error('Invalid scrypt cost parameters.');
+  }
+
   const saltHex = randomBytes(SALT_BYTES).toString('hex');
-  const params = { ...SCRYPT_PARAMS };
   const derivedKey = await deriveKey(password, saltHex, params);
 
   return `scrypt$N=${params.N},r=${params.r},p=${params.p}$${saltHex}$${derivedKey.toString('hex')}`;
@@ -131,16 +157,8 @@ function parseStoredHash(storedHash) {
     }),
   );
 
-  const { N, r, p } = paramEntries;
   if (
-    !isPowerOfTwo(N) ||
-    N > MAX_N ||
-    !Number.isInteger(r) ||
-    r < 1 ||
-    r > MAX_R ||
-    !Number.isInteger(p) ||
-    p < 1 ||
-    p > MAX_P ||
+    !areValidScryptParams(paramEntries) ||
     !HEX_PATTERN.test(saltHex ?? '') ||
     !HEX_PATTERN.test(hashHex ?? '') ||
     hashHex.length % 2 !== 0
