@@ -351,9 +351,8 @@ describe('Stage 10: /api/v1/sales', () => {
 
     // Change product selling_price and latest_cost afterwards.
     await store.transaction((draft) => {
-      const target = draft.product.find((p) => p.product_id === product.product_id);
-      target.selling_price = 9999;
-      target.latest_cost = 7777;
+      const index = draft.product.findIndex((p) => p.product_id === product.product_id);
+      draft.product[index] = { ...draft.product[index], selling_price: 9999, latest_cost: 7777 };
     });
 
     const fetched = await request(app)

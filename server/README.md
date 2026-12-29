@@ -27,6 +27,7 @@ npm run dev
 - `npm run format` — Format files with Prettier.
 - `npm run format:check` — Verify formatting without changing files (used in CI).
 - `npm run seed` — Populate sample data through the real services: brands, levels, attributes, two suppliers, two customers, five products and one opening-stock delivery per supplier (refuses if data already exists unless you pass `npm run seed -- --force`, which skips records that already exist).
+- `npm run bench` — Build a synthetic database (default 100,000 two-line sales, about three years of a busy shop; pass a count with `npm run bench -- 20000`) in a temporary folder and print the median time of one sale, the sales list and the dashboard. Never touches `DATA_FILE`.
 - `npm run backup` — Copy the active data file (`DATA_FILE`, default `data/db.json`) to a validated, timestamped file in `server/backups/` and keep only the newest 14 backups.
 - `npm run hash-password -- "<password>"` — Print a `scrypt` password hash for `SHOP_PASSWORD_HASH`.
 

@@ -560,27 +560,26 @@ export function createSaleService(store) {
     // Why: Filter, sort, and paginate raw sale headers first so we only format lines and
     // compute totals for the sales on the requested page.
     const sorted = allSales
-      .map((sale, index) => ({ sale, index }))
-      .filter(({ sale }) => {
+      // Why: Parse each date once here, not twice per comparison inside the sort.
+      .map((sale, index) => ({ sale, index, time: toUtcTimestamp(sale.sold_at, 'start') }))
+      .filter(({ sale, time }) => {
         if (customer_id && sale.customer_id !== customer_id) {
           return false;
         }
         if (normalizedBillNo && String(sale.bill_no).toLowerCase() !== normalizedBillNo) {
           return false;
         }
-        const soldTime = toUtcTimestamp(sale.sold_at, 'start');
-        if (fromTime !== null && soldTime < fromTime) {
+        if (fromTime !== null && time < fromTime) {
           return false;
         }
-        if (toTime !== null && soldTime > toTime) {
+        if (toTime !== null && time > toTime) {
           return false;
         }
         return true;
       })
       // Why: Sort newest first by sold_at, breaking exact timestamp ties by insertion order.
       .sort((a, b) => {
-        const diff =
-          toUtcTimestamp(b.sale.sold_at, 'start') - toUtcTimestamp(a.sale.sold_at, 'start');
+        const diff = b.time - a.time;
         return diff !== 0 ? diff : b.index - a.index;
       })
       .map(({ sale }) => sale);

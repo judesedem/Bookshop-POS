@@ -127,24 +127,26 @@ export function createStockAdjustmentService(store) {
 
     const filtered = adjustmentRepository
       .list()
-      .map((record, index) => ({ record, index }))
-      .filter(({ record }) => {
+      // Why: Parse each date once here, not twice per comparison inside the sort.
+      .map((record, index) => ({
+        record,
+        index,
+        time: toUtcTimestamp(record.adjusted_at, 'start'),
+      }))
+      .filter(({ record, time }) => {
         if (product_id && record.product_id !== product_id) {
           return false;
         }
-        const adjustedTime = toUtcTimestamp(record.adjusted_at, 'start');
-        if (fromTime !== null && adjustedTime < fromTime) {
+        if (fromTime !== null && time < fromTime) {
           return false;
         }
-        if (toTime !== null && adjustedTime > toTime) {
+        if (toTime !== null && time > toTime) {
           return false;
         }
         return true;
       })
       .sort((a, b) => {
-        const diff =
-          toUtcTimestamp(b.record.adjusted_at, 'start') -
-          toUtcTimestamp(a.record.adjusted_at, 'start');
+        const diff = b.time - a.time;
         return diff !== 0 ? diff : b.index - a.index;
       })
       .map(({ record }) => record);

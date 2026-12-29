@@ -128,24 +128,23 @@ export function createCustomerPaymentService(store) {
 
     const filtered = paymentRepository
       .list()
-      .map((payment, index) => ({ payment, index }))
-      .filter(({ payment }) => {
+      // Why: Parse each date once here, not twice per comparison inside the sort.
+      .map((payment, index) => ({ payment, index, time: toUtcTimestamp(payment.paid_at, 'start') }))
+      .filter(({ payment, time }) => {
         if (customer_id && payment.customer_id !== customer_id) {
           return false;
         }
-        const paidTime = toUtcTimestamp(payment.paid_at, 'start');
-        if (fromTime !== null && paidTime < fromTime) {
+        if (fromTime !== null && time < fromTime) {
           return false;
         }
-        if (toTime !== null && paidTime > toTime) {
+        if (toTime !== null && time > toTime) {
           return false;
         }
         return true;
       })
       // Why: Sort newest first by paid_at, breaking exact timestamp ties by insertion order.
       .sort((a, b) => {
-        const diff =
-          toUtcTimestamp(b.payment.paid_at, 'start') - toUtcTimestamp(a.payment.paid_at, 'start');
+        const diff = b.time - a.time;
         return diff !== 0 ? diff : b.index - a.index;
       })
       .map(({ payment }) => payment);

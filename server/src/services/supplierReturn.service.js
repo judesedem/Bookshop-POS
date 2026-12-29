@@ -179,29 +179,28 @@ export function createSupplierReturnService(store) {
 
     const filtered = returnRepository
       .list()
+      // Why: Parse each date once here, not twice per comparison inside the sort.
       .map((record, index) => ({
         record,
         supplierId: productSupplierMap.get(record.product_id) ?? null,
         index,
+        time: toUtcTimestamp(record.returned_at, 'start'),
       }))
-      .filter(({ record, supplierId }) => {
+      .filter(({ supplierId, time }) => {
         if (supplier_id && supplierId !== supplier_id) {
           return false;
         }
-        const returnedTime = toUtcTimestamp(record.returned_at, 'start');
-        if (fromTime !== null && returnedTime < fromTime) {
+        if (fromTime !== null && time < fromTime) {
           return false;
         }
-        if (toTime !== null && returnedTime > toTime) {
+        if (toTime !== null && time > toTime) {
           return false;
         }
         return true;
       })
       // Why: Sort newest first by returned_at, breaking exact timestamp ties by insertion order.
       .sort((a, b) => {
-        const diff =
-          toUtcTimestamp(b.record.returned_at, 'start') -
-          toUtcTimestamp(a.record.returned_at, 'start');
+        const diff = b.time - a.time;
         return diff !== 0 ? diff : b.index - a.index;
       });
 

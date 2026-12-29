@@ -96,9 +96,10 @@ async function seedCustomer(store, overrides = {}) {
  */
 async function deactivateCustomer(store, customerId) {
   await store.transaction((draft) => {
-    const target = draft.customer.find((c) => c.customer_id === customerId);
-    if (target) {
-      target.active = false;
+    // Why: Stored records are frozen, so a change replaces the record instead of editing it.
+    const index = draft.customer.findIndex((c) => c.customer_id === customerId);
+    if (index !== -1) {
+      draft.customer[index] = { ...draft.customer[index], active: false };
     }
   });
 }

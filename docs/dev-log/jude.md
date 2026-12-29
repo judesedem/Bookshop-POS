@@ -540,3 +540,16 @@ How to test it:
   - `GET /sales/:sale_id/receipt` returns print-ready data, with the shop header from `SHOP_NAME`, `SHOP_ADDRESS` and `SHOP_PHONE` and the customer's current balance.
   - `POST /sales/:sale_id/void` undoes a mistaken sale in one write: a `sale_return` with `kind: "void"` for each unit not already returned, the normal refund split, and a `sale_void` record. Reports show `voids_total` apart from `returns_total`, so the day's report no longer shows returns that never happened. Correcting a wrong customer or payment type is now: void, then ring it up again.
 - **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases are in `tests/pointOfSale.test.js`.
+
+## 2026-12-29 — Review fix F8: write and read cost of the JSON store
+
+- **Files created or changed:** `server/src/store/jsonStore.js`, `server/src/services/{sale,customerPayment,supplierPayment,delivery,saleReturn,supplierReturn,stockAdjustment}.service.js`, `server/scripts/benchmark.js` (new), `server/package.json` (`npm run bench`), `server/tests/store.test.js`, `server/tests/{customerCredit,supplierMoney,reports,returnsAdjustments,sales}.test.js`, `server/AI_GUIDE.md`, `server/README.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - The store keeps records **frozen and shared** (structural sharing, as in Immer or Redux). A transaction gets a draft whose collections are shallow-copied only when first touched, so a sale no longer deep-clones the whole database. Records a transaction adds are copied and frozen on commit, so a kept reference cannot change stored data. Rollback still works: nothing is swapped in until the file is written.
+  - `read()` returns a new array of frozen records instead of a deep copy of the whole collection.
+  - The file is written as **compact JSON** (about 25% smaller), and the store caches each collection's JSON text: unchanged collections reuse it, and a pure append (sales, payments, returns) only serializes the new records.
+  - **Rule change for code:** a stored record must be replaced, never edited in place; editing throws a `TypeError` and rolls back. Every repository already worked this way; five test helpers that edited records directly were updated.
+  - The seven list endpoints parsed each date twice per comparison inside `sort`; they now parse it once per record.
+  - Measured at 100,000 two-line sales (`npm run bench`): one sale 600–790 ms → 180 ms, `GET /sales` 340–390 ms → 37 ms, dashboard 450–570 ms → 153 ms. The cost is about 55 MB more memory at rest for the cached text; both versions run in a 384 MB heap.
+  - What remains is writing the whole file on each change (about 120 ms at 55 MB). SQLite behind the existing repositories is the fix for that, and stays the open storage decision.
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check && npm run bench`.

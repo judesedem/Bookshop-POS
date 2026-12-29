@@ -222,8 +222,8 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
 
     // Change product selling_price afterwards; return MUST still use original 5000.
     await store.transaction((draft) => {
-      const target = draft.product.find((p) => p.product_id === product.product_id);
-      target.selling_price = 9000;
+      const index = draft.product.findIndex((p) => p.product_id === product.product_id);
+      draft.product[index] = { ...draft.product[index], selling_price: 9000 };
     });
 
     // Return 2 units -> refund_total = 10000: 7000 reduces debt to 0, 3000 is cash_refunded!

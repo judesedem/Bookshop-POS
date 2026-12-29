@@ -73,9 +73,10 @@ async function seedProduct(store, options) {
  */
 async function deactivateSupplier(store, supplierId) {
   await store.transaction((draft) => {
-    const target = draft.supplier.find((supplier) => supplier.supplier_id === supplierId);
-    if (target) {
-      target.active = false;
+    // Why: Stored records are frozen, so a change replaces the record instead of editing it.
+    const index = draft.supplier.findIndex((supplier) => supplier.supplier_id === supplierId);
+    if (index !== -1) {
+      draft.supplier[index] = { ...draft.supplier[index], active: false };
     }
   });
 }

@@ -214,7 +214,7 @@ A void writes one `sale_return` with `kind = "void"` for every unit not already 
 ## Open items
 
 - Credit to other book sellers and the profit share (terms to be defined)
-- Storage: JSON file or a database (check with the lecturer)
+- Storage: JSON file or a database (check with the lecturer). The JSON store shares unchanged records between versions and rewrites only changed collections, which measured 180 ms per sale and 37 ms for the sales list at 100,000 sales (55 MB file, `npm run bench`). What is left is writing the whole file on every change; SQLite behind the same repositories removes that.
 - Login for the shopkeeper
 - Payment method (cash or mobile money)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         
 - Expenses (profit is before expenses for now)

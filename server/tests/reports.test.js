@@ -299,9 +299,8 @@ describe('Stage 13: /api/v1/reports HTTP integration', () => {
 
     // Change product selling_price and latest_cost AFTER the sales.
     await store.transaction((draft) => {
-      const target = draft.product.find((p) => p.product_id === product.product_id);
-      target.selling_price = 5000;
-      target.latest_cost = 3000;
+      const index = draft.product.findIndex((p) => p.product_id === product.product_id);
+      draft.product[index] = { ...draft.product[index], selling_price: 5000, latest_cost: 3000 };
     });
 
     const retRes = await request(app)
@@ -576,7 +575,8 @@ describe('Stage 13: /api/v1/reports HTTP integration', () => {
     expect(creditSale.status).toBe(201);
 
     await store.transaction((draft) => {
-      draft.customer.find((c) => c.customer_id === cust.customer_id).active = false;
+      const index = draft.customer.findIndex((c) => c.customer_id === cust.customer_id);
+      draft.customer[index] = { ...draft.customer[index], active: false };
     });
 
     const debtsRes = await request(app).get('/api/v1/reports/debts').set(authHeader);

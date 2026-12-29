@@ -181,8 +181,13 @@ export function createSaleReturnService(store) {
 
     const filtered = returnRepository
       .list()
-      .map((record, index) => ({ record, index }))
-      .filter(({ record }) => {
+      // Why: Parse each date once here, not twice per comparison inside the sort.
+      .map((record, index) => ({
+        record,
+        index,
+        time: toUtcTimestamp(record.returned_at, 'start'),
+      }))
+      .filter(({ record, time }) => {
         if (sale_id && record.sale_id !== sale_id) {
           return false;
         }
@@ -192,19 +197,16 @@ export function createSaleReturnService(store) {
         if (customer_id && saleCustomerMap.get(record.sale_id) !== customer_id) {
           return false;
         }
-        const returnedTime = toUtcTimestamp(record.returned_at, 'start');
-        if (fromTime !== null && returnedTime < fromTime) {
+        if (fromTime !== null && time < fromTime) {
           return false;
         }
-        if (toTime !== null && returnedTime > toTime) {
+        if (toTime !== null && time > toTime) {
           return false;
         }
         return true;
       })
       .sort((a, b) => {
-        const diff =
-          toUtcTimestamp(b.record.returned_at, 'start') -
-          toUtcTimestamp(a.record.returned_at, 'start');
+        const diff = b.time - a.time;
         return diff !== 0 ? diff : b.index - a.index;
       })
       .map(({ record }) => record);

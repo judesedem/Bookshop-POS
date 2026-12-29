@@ -260,25 +260,27 @@ export function createDeliveryService(store) {
     // Why: Filter, sort, and paginate raw delivery headers first so we only load items and
     // compute totals for the deliveries actually returned on this page.
     const sorted = allDeliveries
-      .map((delivery, index) => ({ delivery, index }))
-      .filter(({ delivery }) => {
+      // Why: Parse each date once here, not twice per comparison inside the sort.
+      .map((delivery, index) => ({
+        delivery,
+        index,
+        time: toUtcTimestamp(delivery.delivered_at, 'start'),
+      }))
+      .filter(({ delivery, time }) => {
         if (supplier_id && delivery.supplier_id !== supplier_id) {
           return false;
         }
-        const deliveredTime = toUtcTimestamp(delivery.delivered_at, 'start');
-        if (fromTime !== null && deliveredTime < fromTime) {
+        if (fromTime !== null && time < fromTime) {
           return false;
         }
-        if (toTime !== null && deliveredTime > toTime) {
+        if (toTime !== null && time > toTime) {
           return false;
         }
         return true;
       })
       // Why: Sort newest first by delivered_at, breaking exact timestamp ties by insertion order.
       .sort((a, b) => {
-        const diff =
-          toUtcTimestamp(b.delivery.delivered_at, 'start') -
-          toUtcTimestamp(a.delivery.delivered_at, 'start');
+        const diff = b.time - a.time;
         return diff !== 0 ? diff : b.index - a.index;
       })
       .map(({ delivery }) => delivery);
