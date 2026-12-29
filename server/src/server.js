@@ -1,7 +1,8 @@
-// Purpose: Entry point that initializes the data store, starts the HTTP server, and handles shutdown.
+// Purpose: Entry point that validates config, initializes the data store, starts HTTP, and handles shutdown.
 // Run via "npm run dev" (with .env) or "npm start" (using .env if it exists).
 
 import { createApp } from './app.js';
+import { loadConfig } from './config/env.js';
 import { store } from './store/index.js';
 import { logger } from './utils/logger.js';
 
@@ -73,9 +74,9 @@ function registerShutdownHandlers(server) {
 
     try {
       // Why: Close the HTTP server first so no new requests can start new transactions,
-      // then wait for any already-running store transaction to finish writing safely.
+      // then wait for any already-running store transaction to finish and close the database.
       await closeHttpServer(server);
-      await store.waitForIdle();
+      await store.close();
       logger.info('Server shut down cleanly');
       process.exit(0);
     } catch (err) {
@@ -94,18 +95,29 @@ function registerShutdownHandlers(server) {
 }
 
 /**
- * Initialize the data store, create the Express app, and start listening for HTTP connections.
+ * Validate config, initialize the data store, create the Express app, and start listening.
  *
  * @returns {Promise<import('node:http').Server>} Running HTTP server instance.
  */
 export async function startServer() {
   const port = parsePort(process.env.PORT);
 
+  // Why: Validate JWT_SECRET and CORS settings before opening the port so a misconfigured
+  // server fails immediately on startup instead of failing on the first request.
+  const config = loadConfig();
+
   // Why: Load and validate the JSON data file BEFORE opening the HTTP port so the server
   // fails loudly on a corrupted file and never serves requests before data is ready.
   await store.init();
 
-  const app = createApp();
+  if (config.passwordHashNeedsRehash) {
+    // Why: Never log the hash itself; say only what to do.
+    logger.warn(
+      'SHOP_PASSWORD_HASH uses an older, weaker scrypt cost. Run "npm run hash-password" and replace it in .env.',
+    );
+  }
+
+  const app = createApp({ config });
   const server = app.listen(port, () => {
     logger.info({ port, data_file: store.getFilePath() }, 'Bookshop POS server listening');
   });

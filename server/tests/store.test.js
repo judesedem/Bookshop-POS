@@ -89,7 +89,7 @@ describe('Stage 3: JSON data store', () => {
     expect(fileAfter).toBe(corruptedText);
   });
 
-  it('returns a deep copy from read() so caller mutations do not affect the store', async () => {
+  it('returns frozen records from read(), so caller changes cannot affect the store', async () => {
     const store = createJsonStore({ filePath: dataFile });
     await store.init();
 
@@ -102,12 +102,115 @@ describe('Stage 3: JSON data store', () => {
     });
 
     const copy = store.read('supplier');
-    copy[0].name = 'Hacked Name';
+    expect(() => {
+      copy[0].name = 'Hacked Name';
+    }).toThrow(TypeError);
     copy.push({ supplier_id: 'fake', name: 'Injected', active: true });
+    copy.sort(() => -1);
+    const counters = store.read('counters');
+    counters.bill_no = 99;
 
     const freshRead = store.read('supplier');
     expect(freshRead).toHaveLength(1);
     expect(freshRead[0].name).toBe('Sedco Publishing');
+    expect(store.read('counters')).toEqual({ bill_no: 0 });
+  });
+
+  it('refuses in-place edits of stored records inside a transaction and rolls back', async () => {
+    const store = createJsonStore({ filePath: dataFile });
+    await store.init();
+    const supplierId = generateId();
+    await store.transaction((draft) => {
+      draft.supplier.push({ supplier_id: supplierId, name: 'Aki-Ola', active: true });
+    });
+    const beforeDisk = await fs.readFile(dataFile, 'utf8');
+
+    await expect(
+      store.transaction((draft) => {
+        draft.supplier.push({ supplier_id: generateId(), name: 'Other', active: true });
+        draft.supplier[0].active = false;
+      }),
+    ).rejects.toThrow(TypeError);
+
+    expect(store.read('supplier')).toEqual([
+      { supplier_id: supplierId, name: 'Aki-Ola', active: true },
+    ]);
+    expect(await fs.readFile(dataFile, 'utf8')).toBe(beforeDisk);
+
+    // Replacing the record is the supported way to change it.
+    await store.transaction((draft) => {
+      draft.supplier[0] = { ...draft.supplier[0], active: false };
+    });
+    expect(store.read('supplier')[0].active).toBe(false);
+  });
+
+  it('copies records a transaction adds, so a kept reference cannot change stored data', async () => {
+    const store = createJsonStore({ filePath: dataFile });
+    await store.init();
+    const record = { supplier_id: generateId(), name: 'Aki-Ola', active: true, tags: ['books'] };
+
+    await store.transaction((draft) => {
+      draft.supplier.push(record);
+    });
+    record.name = 'Changed later';
+    record.tags.push('pens');
+
+    expect(store.read('supplier')[0]).toMatchObject({ name: 'Aki-Ola', tags: ['books'] });
+    const returned = await store.transaction((draft) => draft.supplier[0]);
+    returned.name = 'Edited result';
+    expect(Object.isFrozen(returned)).toBe(false);
+    expect(store.read('supplier')[0].name).toBe('Aki-Ola');
+  });
+
+  it('writes compact JSON that always matches memory, across appends, replacements and removals', async () => {
+    const store = createJsonStore({ filePath: dataFile });
+    await store.init();
+    const onDisk = async () => JSON.parse(await fs.readFile(dataFile, 'utf8'));
+    const memory = () =>
+      Object.fromEntries([...COLLECTION_NAMES, 'counters'].map((name) => [name, store.read(name)]));
+
+    // Append to an empty collection, then append again (the fast path).
+    await store.transaction((draft) => {
+      draft.sale.push({ sale_id: 'a', note: 'quote " and , and ] inside' });
+    });
+    await store.transaction((draft) => {
+      draft.sale.push({ sale_id: 'b' }, { sale_id: 'c' });
+      draft.counters.bill_no = 3;
+    });
+    expect(await onDisk()).toEqual(memory());
+
+    // Replace one record, remove one, and reassign a whole collection.
+    await store.transaction((draft) => {
+      draft.sale[1] = { sale_id: 'b', note: 'edited' };
+      draft.sale.splice(0, 1);
+      draft.supplier = [{ supplier_id: 's1', name: 'New', active: true }];
+    });
+    expect(await onDisk()).toEqual(memory());
+    expect(store.read('sale').map((sale) => sale.sale_id)).toEqual(['b', 'c']);
+
+    // A read-only transaction still writes the same valid file.
+    await store.transaction((draft) => draft.sale.length);
+    const text = await fs.readFile(dataFile, 'utf8');
+    expect(text.endsWith('}\n')).toBe(true);
+    expect(text).not.toContain('\n  ');
+    expect(await onDisk()).toEqual(memory());
+
+    // A fresh store loads exactly what was saved.
+    const reloaded = createJsonStore({ filePath: dataFile });
+    await reloaded.init();
+    expect(reloaded.read('sale')).toEqual(store.read('sale'));
+    expect(reloaded.read('counters')).toEqual({ bill_no: 3 });
+  });
+
+  it('rejects a transaction that sets a collection to a non-array', async () => {
+    const store = createJsonStore({ filePath: dataFile });
+    await store.init();
+    await expect(
+      store.transaction((draft) => {
+        draft.sale = { not: 'an array' };
+      }),
+    ).rejects.toThrow('non-array');
+    expect(store.read('sale')).toEqual([]);
   });
 
   it('commits changes to memory and disk when transaction succeeds', async () => {

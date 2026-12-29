@@ -1,109 +1,62 @@
 // Purpose: Implement a single-file JSON data store with in-memory reads and atomic transactions.
 // Uses async-mutex so only one write runs at a time, and write-file-atomic so disk writes never corrupt data.
+// Stored records are frozen and shared (structural sharing): a transaction copies only the arrays it
+// touches, and only changed collections are serialized again, so a write costs little as data grows.
 
 import { Mutex } from 'async-mutex';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import writeFileAtomic from 'write-file-atomic';
+import {
+  COLLECTION_NAMES,
+  TOP_LEVEL_KEYS,
+  VALID_TOP_LEVEL_KEYS,
+  commitCollection,
+  createDraft,
+  createEmptyState,
+  deepFreeze,
+  isPlainObject,
+  normalizeLoadedState,
+} from './state.js';
+
+export { COLLECTION_NAMES, createEmptyState };
 
 export const DEFAULT_DATA_FILE = 'data/db.json';
 
-export const COLLECTION_NAMES = Object.freeze([
-  'supplier',
-  'customer',
-  'level',
-  'brand',
-  'attribute',
-  'attribute_value',
-  'product',
-  'product_attribute',
-  'delivery',
-  'delivery_item',
-  'sale',
-  'sale_item',
-  'customer_payment',
-  'sale_return',
-  'supplier_return',
-  'supplier_payment',
-  'stock_adjustment',
-]);
-
-const VALID_TOP_LEVEL_KEYS = new Set([...COLLECTION_NAMES, 'counters']);
-
 /**
- * Create a brand-new empty store state with every collection and counter initialized.
+ * Build the JSON text of one collection, reusing the previous text when nothing changed and
+ * appending only the new records when the change was a pure append (sales, payments, returns).
  *
- * @returns {Record<string, unknown>} Empty database object.
+ * @param {{ records: ReadonlyArray<unknown>, json: string } | undefined} previous - Last saved text.
+ * @param {ReadonlyArray<unknown>} records - Committed records.
+ * @returns {string} JSON text of the array.
  */
-export function createEmptyState() {
-  const state = {};
-
-  for (const name of COLLECTION_NAMES) {
-    state[name] = [];
+function serializeCollection(previous, records) {
+  if (previous && previous.records === records) {
+    return previous.json;
   }
-
-  state.counters = {
-    bill_no: 0,
-  };
-
-  return state;
+  const isAppend =
+    previous &&
+    records.length > previous.records.length &&
+    previous.records.every((record, index) => records[index] === record);
+  if (!isAppend) {
+    return JSON.stringify(records);
+  }
+  const added = records
+    .slice(previous.records.length)
+    .map((record) => JSON.stringify(record))
+    .join(',');
+  return previous.records.length === 0 ? `[${added}]` : `${previous.json.slice(0, -1)},${added}]`;
 }
 
 /**
- * Check whether a value is a plain JavaScript object (not null and not an array).
+ * Join per-collection JSON text into the file contents, in a fixed key order.
  *
- * @param {unknown} value - Value to inspect.
- * @returns {boolean} True when value is a plain object.
+ * @param {Map<string, string>} jsonByKey - JSON text per top-level key.
+ * @returns {string} Complete file contents (compact JSON plus a trailing newline).
  */
-function isPlainObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
- * Validate loaded JSON data and fill in any collections missing from an older file.
- *
- * @param {unknown} rawData - Parsed JSON value read from disk.
- * @param {string} filePath - Path of the file, included in error messages for debugging.
- * @returns {Record<string, unknown>} Normalized state containing all collections and counters.
- */
-function normalizeLoadedState(rawData, filePath) {
-  if (!isPlainObject(rawData)) {
-    throw new Error(`Data file "${filePath}" must contain a JSON object at the top level.`);
-  }
-
-  const normalized = createEmptyState();
-
-  for (const name of COLLECTION_NAMES) {
-    const existing = rawData[name];
-
-    // Why: Older data files may not have newly added collections yet. Treating a missing
-    // collection as empty makes upgrades painless, while rejecting non-arrays catches corruption.
-    if (existing === undefined) {
-      normalized[name] = [];
-      continue;
-    }
-
-    if (!Array.isArray(existing)) {
-      throw new Error(
-        `Data file "${filePath}" has invalid collection "${name}": expected an array.`,
-      );
-    }
-
-    normalized[name] = existing;
-  }
-
-  if (rawData.counters !== undefined) {
-    if (!isPlainObject(rawData.counters)) {
-      throw new Error(`Data file "${filePath}" has invalid "counters": expected an object.`);
-    }
-
-    normalized.counters = {
-      bill_no: 0,
-      ...rawData.counters,
-    };
-  }
-
-  return normalized;
+function joinFileContents(jsonByKey) {
+  return `{${TOP_LEVEL_KEYS.map((key) => `${JSON.stringify(key)}:${jsonByKey.get(key)}`).join(',')}}\n`;
 }
 
 /**
@@ -118,6 +71,7 @@ function normalizeLoadedState(rawData, filePath) {
  *   read: (collectionName: string) => unknown,
  *   transaction: <T>(fn: (draft: Record<string, unknown>) => Promise<T> | T) => Promise<T>,
  *   waitForIdle: () => Promise<void>,
+ *   close: () => Promise<void>,
  *   getFilePath: () => string,
  * }} Store API.
  */
@@ -128,6 +82,21 @@ export function createJsonStore(options = {}) {
   /** @type {Record<string, unknown> | null} */
   let state = null;
   let resolvedFilePath = null;
+  /** @type {Map<string, { records: unknown, json: string }>} Last saved JSON text per key. */
+  let savedJson = new Map();
+
+  /**
+   * Freeze a freshly loaded state and remember the JSON text of each collection.
+   *
+   * @param {Record<string, unknown>} loaded - Normalized state.
+   * @returns {void}
+   */
+  function adoptState(loaded) {
+    state = deepFreeze(loaded);
+    savedJson = new Map(
+      TOP_LEVEL_KEYS.map((key) => [key, { records: state[key], json: JSON.stringify(state[key]) }]),
+    );
+  }
 
   /**
    * Resolve the data file path from options or the DATA_FILE environment variable.
@@ -170,9 +139,8 @@ export function createJsonStore(options = {}) {
     } catch (err) {
       if (err && err.code === 'ENOENT') {
         const emptyState = createEmptyState();
-        const serialized = `${JSON.stringify(emptyState, null, 2)}\n`;
-        await writeFile(resolvedFilePath, serialized, { encoding: 'utf8' });
-        state = emptyState;
+        await writeFile(resolvedFilePath, `${JSON.stringify(emptyState)}\n`, { encoding: 'utf8' });
+        adoptState(emptyState);
         return;
       }
 
@@ -191,14 +159,14 @@ export function createJsonStore(options = {}) {
       );
     }
 
-    state = normalizeLoadedState(parsed, resolvedFilePath);
+    adoptState(normalizeLoadedState(parsed, resolvedFilePath));
   }
 
   /**
-   * Return a deep copy of one collection (or counters) from in-memory state.
+   * Return one collection (or the counters) from in-memory state.
    *
    * @param {string} collectionName - Name of the collection to read.
-   * @returns {unknown} Deep copy of the requested collection.
+   * @returns {unknown} A new array of frozen records (or a copy of the counters).
    */
   function read(collectionName) {
     assertInitialized();
@@ -207,16 +175,20 @@ export function createJsonStore(options = {}) {
       throw new Error(`Unknown collection "${collectionName}".`);
     }
 
-    // Why: structuredClone returns a deep copy so callers cannot accidentally mutate the
-    // store's live in-memory data outside of a transaction.
-    return structuredClone(state[collectionName]);
+    // Why: Records are frozen, so callers can sort or filter the returned array freely while any
+    // attempt to edit a stored record throws, with no deep copy of the whole collection per read.
+    const value = state[collectionName];
+    return Array.isArray(value) ? value.slice() : { ...value };
   }
 
   /**
    * Run an all-or-nothing state change inside a mutex lock and save it atomically to disk.
    *
+   * Draft rule: stored records are frozen. Add records with push, change one by replacing it
+   * (records[i] = { ...records[i], quantity: 5 }); editing a stored record in place throws.
+   *
    * @template T
-   * @param {(draft: Record<string, unknown>) => Promise<T> | T} fn - Function that mutates the draft state.
+   * @param {(draft: Record<string, unknown>) => Promise<T> | T} fn - Function that changes the draft.
    * @returns {Promise<T>} Deep copy of the value returned by fn (if any).
    */
   async function transaction(fn) {
@@ -229,20 +201,42 @@ export function createJsonStore(options = {}) {
     // Why: async-mutex ensures only one transaction runs at a time, so two simultaneous
     // sales cannot read the same stock count or issue the same bill number.
     return mutex.runExclusive(async () => {
-      // Why: Work on a deep copy (draft) so that if fn throws or the disk write fails,
-      // the real in-memory state is completely untouched (automatic rollback).
-      const draft = structuredClone(state);
+      // Why: fn only ever changes copies, so if it throws or the disk write fails, the real
+      // in-memory state is untouched (automatic rollback).
+      const { draft, touched } = createDraft(state);
       const result = await fn(draft);
 
-      const serialized = `${JSON.stringify(draft, null, 2)}\n`;
+      const nextState = { ...state };
+      const nextJson = new Map(savedJson);
+      for (const [key, value] of touched) {
+        if (value === state[key]) {
+          continue;
+        }
+        if (key === 'counters') {
+          if (!isPlainObject(value)) {
+            throw new TypeError('Transaction set "counters" to a non-object value.');
+          }
+          nextState.counters = deepFreeze(structuredClone(value));
+          nextJson.set(key, { records: nextState.counters, json: JSON.stringify(value) });
+          continue;
+        }
+        nextState[key] = commitCollection(key, value);
+        nextJson.set(key, {
+          records: nextState[key],
+          json: serializeCollection(savedJson.get(key), nextState[key]),
+        });
+      }
+
+      const jsonByKey = new Map([...nextJson].map(([key, entry]) => [key, entry.json]));
 
       // Why: write-file-atomic writes to a temp file and renames it into place, preventing
       // half-written files if the process crashes. We ONLY swap in-memory state AFTER the
       // disk write succeeds so memory and disk never drift out of sync.
-      await writeFile(resolvedFilePath, serialized, { encoding: 'utf8' });
-      state = draft;
+      await writeFile(resolvedFilePath, joinFileContents(jsonByKey), { encoding: 'utf8' });
+      state = nextState;
+      savedJson = nextJson;
 
-      // Why: Returning a clone prevents callers from mutating objects now stored in state.
+      // Why: Returning a clone gives callers plain, editable objects that are not stored data.
       return result === undefined ? undefined : structuredClone(result);
     });
   }
@@ -258,11 +252,21 @@ export function createJsonStore(options = {}) {
     await mutex.runExclusive(() => {});
   }
 
+  /**
+   * Finish in-flight writes. The JSON store holds no open file, so nothing else is needed.
+   *
+   * @returns {Promise<void>}
+   */
+  async function close() {
+    await waitForIdle();
+  }
+
   return {
     init,
     read,
     transaction,
     waitForIdle,
+    close,
     getFilePath,
   };
 }
