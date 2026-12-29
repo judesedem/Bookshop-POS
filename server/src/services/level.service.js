@@ -1,92 +1,73 @@
-// Purpose: Business rules for class/education levels (e.g., Primary 1, JHS 1).
-// All check-and-write operations run inside store.transaction() to prevent races.
+// Purpose: Implement business rules for class levels such as "JHS 1" (unique names, natural order, 404/409).
+// Every write runs inside store.transaction() so uniqueness checks and saves happen together safely.
 
 import { AppError } from '../errors/AppError.js';
+import { fieldConflict } from '../errors/fieldErrors.js';
 import { createLevelRepository } from '../repositories/level.repository.js';
 import { generateId } from '../utils/id.js';
+import { paginate } from '../utils/pagination.js';
+import { containsText } from '../utils/text.js';
+import { compareNames } from './masterData.js';
 
 /**
- * Create a level service bound to a store instance.
- * @param {import('../store/index.js').store} store - JSON store instance.
- * @returns {object} Level service methods.
+ * Create the level service bound to a store instance.
+ *
+ * @param {import('../store/index.js').store} store - Data store instance.
+ * @returns {{
+ *   listLevels: (filters?: { active?: boolean }) => Array<Record<string, unknown>>,
+ *   getLevelById: (id: string) => Record<string, unknown>,
+ *   createLevel: (input: { name: string }) => Promise<Record<string, unknown>>,
+ *   updateLevel: (id: string, changes: Record<string, unknown>) => Promise<Record<string, unknown>>,
+ * }} Level service.
  */
 export function createLevelService(store) {
-  const repo = createLevelRepository(store);
+  const levelRepository = createLevelRepository(store);
 
-  /**
-   * List levels with optional active status filter.
-   * @param {{ active?: boolean }} [query={}] - Validated query params.
-   * @returns {Promise<Array<object>>} Matching level records.
-   */
-  async function listLevels(query = {}) {
-    const all = repo.list();
-    if (typeof query.active === 'boolean') {
-      return all.filter((item) => item.active === query.active);
+  function assertUniqueName(draft, name, excludeId = null) {
+    const clash = levelRepository
+      .listInDraft(draft)
+      .some((level) => level.level_id !== excludeId && compareNames(level.name, name) === 0);
+    if (clash) {
+      throw fieldConflict('name', 'DUPLICATE', `A level named "${name}" already exists.`);
     }
-    return all;
   }
 
-  /**
-   * Fetch a single level by ID.
-   * @param {string} levelId - Level UUID.
-   * @returns {Promise<object>} Level record.
-   */
-  async function getLevel(levelId) {
-    const level = repo.getById(levelId);
+  // Why: Levels are a short pick list (about 15), so they are returned whole, in natural order.
+  function listLevels({ q, active, page, limit } = {}) {
+    const levels = levelRepository
+      .list()
+      .filter((level) => active === undefined || level.active === active)
+      .filter((level) => q === undefined || containsText(level.name, q))
+      .sort((a, b) => compareNames(a.name, b.name));
+    return paginate(levels, { page, limit });
+  }
+
+  function getLevelById(id) {
+    const level = levelRepository.getById(id);
     if (!level) {
-      throw new AppError(404, 'NOT_FOUND', 'Level not found');
+      throw new AppError(404, 'NOT_FOUND', `Level "${id}" not found.`);
     }
     return level;
   }
 
-  /**
-   * Create a new level if its name is unique (case-insensitive).
-   * @param {{ name: string }} input - Validated request body.
-   * @returns {Promise<object>} Created level record.
-   */
-  async function createLevel(input) {
+  async function createLevel({ name }) {
     return store.transaction((draft) => {
-      const existing = repo.findByNameInDraft(draft, input.name);
-      if (existing) {
-        throw new AppError(409, 'CONFLICT', 'A level with this name already exists');
-      }
-
-      const record = {
-        level_id: generateId(),
-        name: input.name.trim(),
-        active: true,
-      };
-
-      return repo.insert(draft, record);
+      assertUniqueName(draft, name);
+      return levelRepository.insert(draft, { level_id: generateId(), name, active: true });
     });
   }
 
-  /**
-   * Partially update a level's name or active status.
-   * @param {string} levelId - Level UUID.
-   * @param {{ name?: string, active?: boolean }} patch - Validated update fields.
-   * @returns {Promise<object>} Updated level record.
-   */
-  async function updateLevel(levelId, patch) {
+  async function updateLevel(id, changes) {
     return store.transaction((draft) => {
-      const current = repo.getByIdInDraft(draft, levelId);
-      if (!current) {
-        throw new AppError(404, 'NOT_FOUND', 'Level not found');
+      if (!levelRepository.getByIdInDraft(draft, id)) {
+        throw new AppError(404, 'NOT_FOUND', `Level "${id}" not found.`);
       }
-
-      if (patch.name !== undefined) {
-        const duplicate = repo.findByNameInDraft(draft, patch.name);
-        if (duplicate && duplicate.level_id !== levelId) {
-          throw new AppError(409, 'CONFLICT', 'A level with this name already exists');
-        }
+      if (changes.name !== undefined) {
+        assertUniqueName(draft, changes.name, id);
       }
-
-      return repo.update(draft, levelId, {
-        ...patch,
-        ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
-      });
+      return levelRepository.update(draft, id, changes);
     });
   }
 
-  return { listLevels, getLevel, createLevel, updateLevel };
+  return { listLevels, getLevelById, createLevel, updateLevel };
 }

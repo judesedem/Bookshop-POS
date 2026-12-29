@@ -96,9 +96,10 @@ async function seedCustomer(store, overrides = {}) {
  */
 async function deactivateCustomer(store, customerId) {
   await store.transaction((draft) => {
-    const target = draft.customer.find((c) => c.customer_id === customerId);
-    if (target) {
-      target.active = false;
+    // Why: Stored records are frozen, so a change replaces the record instead of editing it.
+    const index = draft.customer.findIndex((c) => c.customer_id === customerId);
+    if (index !== -1) {
+      draft.customer[index] = { ...draft.customer[index], active: false };
     }
   });
 }
@@ -176,11 +177,15 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     });
 
     // Customer payment of 6000 -> balance drops to 5000.
-    const paymentRes = await request(app).post('/api/v1/customer-payments').set(authHeader).send({
-      customer_id: customer.customer_id,
-      amount: 6000,
-      note: 'Partial settlement',
-    });
+    const paymentRes = await request(app)
+      .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        customer_id: customer.customer_id,
+        amount: 6000,
+        note: 'Partial settlement',
+      });
     expect(paymentRes.status).toBe(201);
     expect(paymentRes.body.data.note).toBe('Partial settlement');
 
@@ -247,6 +252,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     for (const payload of badPayloads) {
       const res = await request(app)
         .post('/api/v1/customer-payments')
+        .set('Idempotency-Key', generateId())
         .set(authHeader)
         .send(payload);
       expect(res.status).toBe(400);
@@ -256,6 +262,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     // Overpayment returns 409 and includes balance owed (10000).
     const overpay = await request(app)
       .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ customer_id: customer.customer_id, amount: 12000 });
     expect(overpay.status).toBe(409);
@@ -265,6 +272,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     // Payment to INACTIVE customer with a balance succeeds (201).
     const inactivePay = await request(app)
       .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ customer_id: inactiveCustomer.customer_id, amount: 3000 });
     expect(inactivePay.status).toBe(201);
@@ -273,10 +281,12 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     const [p1, p2] = await Promise.all([
       request(app)
         .post('/api/v1/customer-payments')
+        .set('Idempotency-Key', generateId())
         .set(authHeader)
         .send({ customer_id: customer.customer_id, amount: 6000 }),
       request(app)
         .post('/api/v1/customer-payments')
+        .set('Idempotency-Key', generateId())
         .set(authHeader)
         .send({ customer_id: customer.customer_id, amount: 6000 }),
     ]);
@@ -293,6 +303,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     // Sequential second payment exceeding remaining 4000 -> 409 with 4000 in message.
     const seqOver = await request(app)
       .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ customer_id: customer.customer_id, amount: 5000 });
     expect(seqOver.status).toBe(409);
@@ -336,23 +347,47 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     expect(withinLimit.status).toBe(201);
     expect(withinLimit.body.warnings).toBeUndefined();
 
-    // 3. Second credit sale pushes balance from 5000 to 10000 (> 8000) -> 201 WITH warning, sale stored.
+    // 3. Second credit sale would push balance from 5000 to 10000 (> 8000): refused with 409
+    //    until the shopkeeper confirms, then 201 WITH the warning and the sale stored (Rule 6).
+    const overLimitBody = {
+      customer_id: limitedCustomer.customer_id,
+      amount_paid: 0,
+      lines: [{ product_id: product.product_id, quantity: 1 }],
+    };
+    const unconfirmed = await request(app)
+      .post('/api/v1/sales')
+      .set(authHeader)
+      .set('Idempotency-Key', generateId())
+      .send(overLimitBody);
+    expect(unconfirmed.status).toBe(409);
+    expect(unconfirmed.body.error.details).toEqual([
+      {
+        field: 'customer_id',
+        location: 'body',
+        code: 'CREDIT_LIMIT_EXCEEDED',
+        message: expect.stringContaining('10000'),
+        credit_limit: 8000,
+        balance_before: 5000,
+        balance_owed: 10000,
+      },
+    ]);
+    expect(store.read('sale')).toHaveLength(2);
+
     const overLimitKey = generateId();
     const overLimit = await request(app)
       .post('/api/v1/sales')
       .set(authHeader)
       .set('Idempotency-Key', overLimitKey)
-      .send({
-        customer_id: limitedCustomer.customer_id,
-        amount_paid: 0,
-        lines: [{ product_id: product.product_id, quantity: 1 }],
-      });
+      .send({ ...overLimitBody, confirm_credit_limit: true });
     expect(overLimit.status).toBe(201);
     expect(overLimit.body.warnings).toEqual([
       {
+        field: 'customer_id',
+        location: 'body',
         code: 'CREDIT_LIMIT_EXCEEDED',
         message: expect.stringContaining('10000'),
         credit_limit: 8000,
+        balance_before: 5000,
         balance_owed: 10000,
       },
     ]);
@@ -367,11 +402,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
       .post('/api/v1/sales')
       .set(authHeader)
       .set('Idempotency-Key', overLimitKey)
-      .send({
-        customer_id: limitedCustomer.customer_id,
-        amount_paid: 0,
-        lines: [{ product_id: product.product_id, quantity: 1 }],
-      });
+      .send({ ...overLimitBody, confirm_credit_limit: true });
     expect(replay.status).toBe(200);
     expect(replay.body.data).toEqual(overLimit.body.data);
     expect(replay.body.warnings).toBeUndefined();
@@ -418,6 +449,8 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
       .send({
         customer_id: custHigh.customer_id,
         amount_paid: 0,
+        // Why: This sale takes High over its limit on purpose, so the shopkeeper confirms it.
+        confirm_credit_limit: true,
         lines: [{ product_id: product.product_id, quantity: 3 }],
       });
     expect(sHigh.status).toBe(201);
@@ -442,6 +475,8 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     expect(balancesRes.body.data).toEqual([
       {
         customer_id: custHigh.customer_id,
+        name: custHigh.name,
+        phone: custHigh.phone ?? null,
         active: true,
         total_credit_sales: 15000,
         total_paid: 0,
@@ -451,6 +486,8 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
       },
       {
         customer_id: custLow.customer_id,
+        name: custLow.name,
+        phone: custLow.phone ?? null,
         active: false,
         total_credit_sales: 5000,
         total_paid: 0,
@@ -459,6 +496,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
         over_limit: false,
       },
     ]);
+    expect(balancesRes.body.meta).toEqual({ page: 1, limit: 20, total: 2, total_pages: 1 });
 
     const missing = await request(app)
       .get('/api/v1/customers/550e8400-e29b-41d4-a716-446655440000/balance')
@@ -500,12 +538,14 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
 
     const p1 = await request(app)
       .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ customer_id: custA.customer_id, amount: 2000, paid_at: '2026-11-02T10:00:00Z' });
     expect(p1.status).toBe(201);
 
     const p2 = await request(app)
       .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ customer_id: custB.customer_id, amount: 3000, paid_at: '2026-11-12T10:00:00Z' });
     expect(p2.status).toBe(201);
@@ -540,7 +580,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
   it('returns 401 UNAUTHORIZED on every new customer credit endpoint without a token', async () => {
     const id = '550e8400-e29b-41d4-a716-446655440000';
     const responses = await Promise.all([
-      request(app).post('/api/v1/customer-payments').send({}),
+      request(app).post('/api/v1/customer-payments').set('Idempotency-Key', generateId()).send({}),
       request(app).get('/api/v1/customer-payments'),
       request(app).get(`/api/v1/customer-payments/${id}`),
       request(app).get('/api/v1/customers/balances'),

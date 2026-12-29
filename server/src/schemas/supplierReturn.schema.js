@@ -3,6 +3,7 @@
 
 import { z } from 'zod';
 import { isoDateOrDatetimeSchema, pastOrPresentIsoDateSchema } from './date.schema.js';
+import { MAX_MONEY_PESEWAS, MAX_QUANTITY } from './limits.schema.js';
 
 /**
  * Parse a query-string integer with a default value and optional upper bound.
@@ -40,11 +41,13 @@ export const createSupplierReturnSchema = z.strictObject({
   quantity: z
     .number({ error: 'quantity must be a number' })
     .int({ error: 'quantity must be a whole number' })
-    .min(1, { error: 'quantity must be at least 1' }),
+    .min(1, { error: 'quantity must be at least 1' })
+    .max(MAX_QUANTITY, { error: `quantity must be at most ${MAX_QUANTITY}` }),
   unit_cost: z
     .number({ error: 'unit_cost must be a number' })
     .int({ error: 'unit_cost must be a whole number of pesewas' })
-    .min(0, { error: 'unit_cost must be 0 or greater' }),
+    .min(0, { error: 'unit_cost must be 0 or greater' })
+    .max(MAX_MONEY_PESEWAS, { error: `unit_cost must be at most ${MAX_MONEY_PESEWAS} pesewas` }),
   reason: z
     .string({ error: 'reason must be a string' })
     .trim()

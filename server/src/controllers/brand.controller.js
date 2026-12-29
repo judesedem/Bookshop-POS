@@ -21,8 +21,7 @@ export function createBrandController(brandService) {
    * @returns {import('express').Response} 200 response with matching brands.
    */
   function list(req, res) {
-    const brands = brandService.listBrands(req.validated.query);
-    return res.status(200).json({ data: brands });
+    return res.status(200).json(brandService.listBrands(req.validated.query));
   }
 
   /**

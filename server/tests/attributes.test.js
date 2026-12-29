@@ -1,4 +1,5 @@
 // Purpose: Integration tests for /api/v1/attributes and nested /values endpoints.
+// Written by Victoria (PR #21); adapted to docs/data-model.md (attribute values are keyed by value_id).
 
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -67,7 +68,7 @@ describe('/api/v1/attributes', () => {
       .send({ value: 'Hardcover' });
     expect(valRes.status).toBe(201);
     expect(valRes.body.data).toMatchObject({
-      attribute_value_id: expect.stringMatching(UUID_V4_REGEX),
+      value_id: expect.stringMatching(UUID_V4_REGEX),
       attribute_id: attrId,
       value: 'Hardcover',
       active: true,
@@ -79,7 +80,7 @@ describe('/api/v1/attributes', () => {
       .send({ value: 'hardcover' });
     expect(dupVal.status).toBe(409);
 
-    const valId = valRes.body.data.attribute_value_id;
+    const valId = valRes.body.data.value_id;
     const updatedVal = await request(app)
       .patch(`/api/v1/attributes/${attrId}/values/${valId}`)
       .set(authHeader)
@@ -87,10 +88,15 @@ describe('/api/v1/attributes', () => {
     expect(updatedVal.status).toBe(200);
     expect(updatedVal.body.data.active).toBe(false);
 
-    const missingAttrVals = await request(app)
-      .get(`/api/v1/attributes/${MISSING_UUID}/values`)
+    // Values come with their attribute, so the attribute shows the deactivated value.
+    const withValues = await request(app).get(`/api/v1/attributes/${attrId}`).set(authHeader);
+    expect(withValues.body.data.values).toEqual([
+      expect.objectContaining({ value_id: valId, value: 'Hardcover', active: false }),
+    ]);
+    const missingAttr = await request(app)
+      .get(`/api/v1/attributes/${MISSING_UUID}`)
       .set(authHeader);
-    expect(missingAttrVals.status).toBe(404);
+    expect(missingAttr.status).toBe(404);
   });
 
   it('returns 404 for unknown attribute IDs and 404 on DELETE', async () => {

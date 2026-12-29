@@ -1,16 +1,14 @@
 // Purpose: Provide Express middleware that validates incoming request data using Zod 4 schemas.
-// Invalid requests are turned into a 400 AppError so every error uses the same JSON format.
-// Supports two call styles:
-//   validate(schema, 'body' | 'query' | 'params')       (brands/levels style)
-//   validate({ body?, query?, params? })                (multi-target style)
+// Invalid requests become a 400 AppError with a summary message and one detail per field problem.
 
 import { AppError } from '../errors/AppError.js';
+import { detail } from '../errors/fieldErrors.js';
 
 /**
- * Format Zod 4 validation issues into a single readable error message.
+ * Join Zod issues into one readable summary (kept for logs and older clients).
  *
- * @param {Array<{ path: Array<string | number>, message: string }>} issues - Issues from result.error.issues.
- * @returns {string} Semicolon-separated list of field paths and messages.
+ * @param {Array<{ path: PropertyKey[], message: string }>} issues - Zod 4 issues.
+ * @returns {string} "field: message; field: message".
  */
 export function formatZodIssues(issues) {
   return issues
@@ -22,30 +20,99 @@ export function formatZodIssues(issues) {
 }
 
 /**
- * Create an Express middleware that validates part(s) of the request against Zod 4 schema(s).
+ * Turn Zod issues into field details a form can map to its inputs.
  *
- * @param {import('zod').ZodType | { body?: import('zod').ZodType, query?: import('zod').ZodType, params?: import('zod').ZodType }} schemaOrMap
- *   Either a single Zod schema, or an object mapping request targets to schemas.
- * @param {'body' | 'query' | 'params'} [target='body'] - Target used when passing a single schema.
- * @returns {import('express').RequestHandler} Express middleware function.
+ * @param {Array<Record<string, any>>} issues - Zod 4 issues.
+ * @param {'body' | 'query' | 'params' | 'headers'} location - Part of the request that was checked.
+ * @returns {import('../errors/AppError.js').ErrorDetail[]} One detail per problem.
  */
-export function validate(schemaOrMap, target = 'body') {
-  const map =
-    typeof schemaOrMap?.safeParse === 'function' ? { [target]: schemaOrMap } : schemaOrMap;
+export function toValidationDetails(issues, location) {
+  return issues.flatMap((issue) => {
+    const path = issue.path.map(String);
 
-  const targets = Object.keys(map).filter((key) => map[key]);
+    // Why: Zod reports all unknown keys in one issue; a form needs one entry per field name.
+    if (issue.code === 'unrecognized_keys') {
+      return issue.keys.map((key) =>
+        detail([...path, key].join('.'), 'UNKNOWN_FIELD', `Unknown field "${key}".`, {}, location),
+      );
+    }
+
+    // Why: A body sent as text/plain (or not at all) reaches us as undefined. Say what to fix.
+    if (path.length === 0 && issue.code === 'invalid_type' && location === 'body') {
+      return [
+        detail(
+          null,
+          'INVALID_TYPE',
+          'Request body must be a JSON object. Send it with Content-Type: application/json.',
+          {},
+          location,
+        ),
+      ];
+    }
+
+    return [
+      detail(
+        path.length > 0 ? path.join('.') : null,
+        String(issue.code).toUpperCase(),
+        issue.message,
+        {},
+        location,
+      ),
+    ];
+  });
+}
+
+/**
+ * Validate several parts of the request in one pass, reporting every problem across all of them.
+ *
+ * @param {Partial<Record<'params' | 'headers' | 'query' | 'body', import('zod').ZodType>>} schemas
+ *   One schema per part to check.
+ * @returns {import('express').RequestHandler} Express middleware.
+ */
+export function validateRequest(schemas) {
+  // Why: Check in URL-to-body order so the summary message reads params, headers, query, body.
+  const targets = ['params', 'headers', 'query', 'body'].filter((target) => schemas[target]);
 
   return (req, _res, next) => {
+    const details = [];
+    const messages = [];
     const parsed = {};
-    for (const key of targets) {
-      const result = map[key].safeParse(req[key]);
-      if (!result.success) {
-        const message = formatZodIssues(result.error.issues);
-        return next(new AppError(400, 'VALIDATION_ERROR', message));
+
+    // Why: Check every part before failing, so a missing Idempotency-Key does not hide the body
+    // errors and the form can show all of its problems after one submit.
+    for (const target of targets) {
+      // Why: safeParse never throws, letting us read result.error.issues (Zod 4 API).
+      const result = schemas[target].safeParse(req[target]);
+      if (result.success) {
+        parsed[target] = result.data;
+        continue;
       }
-      parsed[key] = result.data;
+      const partDetails = toValidationDetails(result.error.issues, target);
+      const isWholeBodyWrong = target === 'body' && partDetails.some((item) => item.field === null);
+      details.push(...partDetails);
+      messages.push(
+        isWholeBodyWrong ? partDetails[0].message : formatZodIssues(result.error.issues),
+      );
     }
+
+    if (details.length > 0) {
+      return next(new AppError(400, 'VALIDATION_ERROR', messages.join('; '), details));
+    }
+
+    // Why: Express 5 defines req.query as a read-only getter, so all parsed data lives under
+    // req.validated (body, query, params, headers), giving controllers one predictable place to read.
     req.validated = { ...req.validated, ...parsed };
     return next();
   };
+}
+
+/**
+ * Validate one part of the request and store the parsed result on req.validated.
+ *
+ * @param {import('zod').ZodType} schema - Zod 4 schema.
+ * @param {'body' | 'query' | 'params' | 'headers'} [target='body'] - Part of the request to check.
+ * @returns {import('express').RequestHandler} Express middleware.
+ */
+export function validate(schema, target = 'body') {
+  return validateRequest({ [target]: schema });
 }

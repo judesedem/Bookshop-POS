@@ -1,50 +1,30 @@
-// Purpose: HTTP handlers for /api/v1/levels endpoints.
-// Reads only req.validated.* and delegates all logic to level.service.js.
+// Purpose: Handle HTTP requests and responses for /api/v1/levels endpoints.
+// Controllers stay thin: read req.validated.*, call the service, and wrap results in { data }.
 
 /**
- * Create Express controllers for levels.
- * @param {ReturnType<import('../services/level.service.js').createLevelService>} service - Level service.
- * @returns {object} Express route handlers.
+ * Create the level controller.
+ *
+ * @param {ReturnType<typeof import('../services/level.service.js').createLevelService>} service - Level service.
+ * @returns {{ list: Function, getById: Function, create: Function, update: Function }} Route handlers.
  */
 export function createLevelController(service) {
-  /** @type {import('express').RequestHandler} */
-  async function list(req, res, next) {
-    try {
-      const data = await service.listLevels(req.validated.query);
-      res.status(200).json({ data });
-    } catch (err) {
-      next(err);
-    }
+  function list(req, res) {
+    return res.status(200).json(service.listLevels(req.validated.query));
   }
 
-  /** @type {import('express').RequestHandler} */
-  async function getById(req, res, next) {
-    try {
-      const data = await service.getLevel(req.validated.params.level_id);
-      res.status(200).json({ data });
-    } catch (err) {
-      next(err);
-    }
+  function getById(req, res) {
+    return res.status(200).json({ data: service.getLevelById(req.validated.params.id) });
   }
 
-  /** @type {import('express').RequestHandler} */
-  async function create(req, res, next) {
-    try {
-      const data = await service.createLevel(req.validated.body);
-      res.status(201).json({ data });
-    } catch (err) {
-      next(err);
-    }
+  // Why: Express 5 sends rejected promises from async handlers to errorHandler automatically.
+  async function create(req, res) {
+    const record = await service.createLevel(req.validated.body);
+    return res.status(201).json({ data: record });
   }
 
-  /** @type {import('express').RequestHandler} */
-  async function update(req, res, next) {
-    try {
-      const data = await service.updateLevel(req.validated.params.level_id, req.validated.body);
-      res.status(200).json({ data });
-    } catch (err) {
-      next(err);
-    }
+  async function update(req, res) {
+    const record = await service.updateLevel(req.validated.params.id, req.validated.body);
+    return res.status(200).json({ data: record });
   }
 
   return { list, getById, create, update };

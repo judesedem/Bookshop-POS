@@ -2,6 +2,11 @@
 // Keeps input rules (types, lengths, UUIDs, allowed query flags) out of controllers and services.
 
 import { z } from 'zod';
+import {
+  createBooleanQuerySchema,
+  paginationQueryShape,
+  searchQuerySchema,
+} from './common.schema.js';
 
 // Why: Reuse the same name rules for both create and update so length and trimming
 // always stay in sync.
@@ -32,10 +37,7 @@ export const brandIdParamSchema = z.strictObject({
 });
 
 export const listBrandsQuerySchema = z.strictObject({
-  active: z
-    .enum(['true', 'false'], { error: 'active must be true or false' })
-    // Why: Query strings are always text in URLs; converting to a real boolean here
-    // keeps the service layer clean.
-    .transform((value) => value === 'true')
-    .optional(),
+  q: searchQuerySchema,
+  active: createBooleanQuerySchema('active'),
+  ...paginationQueryShape,
 });

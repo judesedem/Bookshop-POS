@@ -48,10 +48,11 @@ function logRejectedToken(req, reason) {
 /**
  * Create Express middleware that requires a valid HS256 Bearer JWT.
  *
- * @param {{ jwtSecret: string }} options - Auth configuration containing the signing secret.
+ * @param {{ jwtSecret: string, jwtExpiresIn?: string }} options - Signing secret and the token
+ *   lifetime used to cap token age (defaults to 8h).
  * @returns {import('express').RequestHandler} Express middleware function.
  */
-export function createRequireAuth({ jwtSecret }) {
+export function createRequireAuth({ jwtSecret, jwtExpiresIn = '8h' }) {
   return (req, _res, next) => {
     const { token, reason } = extractBearerToken(req.headers.authorization);
 
@@ -62,8 +63,12 @@ export function createRequireAuth({ jwtSecret }) {
 
     try {
       // Why: Explicitly pinning algorithms to ['HS256'] prevents algorithm-confusion attacks
-      // (such as accepting unsigned "none" tokens).
-      const payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
+      // (such as accepting unsigned "none" tokens). maxAge caps token age by its iat claim, so a
+      // token minted without an exp claim (for example with a leaked secret) still cannot live forever.
+      const payload = jwt.verify(token, jwtSecret, {
+        algorithms: ['HS256'],
+        maxAge: jwtExpiresIn,
+      });
 
       if (
         !payload ||

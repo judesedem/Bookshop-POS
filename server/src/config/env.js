@@ -1,6 +1,8 @@
 // Purpose: Load and validate authentication, CORS, rate-limit, and proxy settings from env vars.
 // Fails fast at startup if required security settings are missing or invalid.
 
+import { isValidPasswordHash, needsRehash } from '../utils/password.js';
+
 const MIN_JWT_SECRET_LENGTH = 32;
 const DEFAULT_JWT_EXPIRES_IN = '8h';
 const DEFAULT_CORS_ORIGIN = 'http://localhost:5173';
@@ -10,6 +12,28 @@ const DEFAULT_LOGIN_RATE_LIMIT_MAX = 10;
 // Why: Tests need a deterministic secret without requiring a .env file on every developer
 // machine or CI runner. Non-test runs NEVER fall back to this value.
 const TEST_FALLBACK_JWT_SECRET = 'test-only-jwt-secret-must-be-at-least-32-chars';
+
+// Why: Secrets that were ever published (the old .env.example value, the test fallback above)
+// or that still read like a placeholder are public knowledge. Anyone could use them to sign a
+// valid token, so production must refuse them even though they pass the length check.
+const KNOWN_PUBLIC_JWT_SECRETS = new Set([
+  'replace-with-a-long-random-secret-at-least-32-chars',
+  TEST_FALLBACK_JWT_SECRET,
+]);
+const PLACEHOLDER_SECRET_PATTERN = /replace[-_ ]?with|change[-_ ]?me|your[-_ ]?secret|placeholder/i;
+
+export const GENERATE_SECRET_HINT =
+  "Generate one with: node -e \"console.log(require('node:crypto').randomBytes(32).toString('base64url'))\"";
+
+/**
+ * Check whether a JWT secret is a published or placeholder value that must never be used in production.
+ *
+ * @param {string} secret - Candidate JWT_SECRET value.
+ * @returns {boolean} True when the secret is publicly known or looks like a placeholder.
+ */
+export function isPublicOrPlaceholderSecret(secret) {
+  return KNOWN_PUBLIC_JWT_SECRETS.has(secret) || PLACEHOLDER_SECRET_PATTERN.test(secret);
+}
 
 /**
  * Parse a comma-separated CORS_ORIGIN string into a clean list of allowed origins.
@@ -95,6 +119,7 @@ export function parseTrustProxy(rawValue) {
  *   rateLimitMax?: number | string,
  *   loginRateLimitMax?: number | string,
  *   trustProxy?: boolean | number | string,
+ *   shop?: { name?: string, address?: string, phone?: string },
  *   isTest?: boolean,
  * }} [overrides={}] - Optional overrides used by tests.
  * @returns {{
@@ -107,6 +132,7 @@ export function parseTrustProxy(rawValue) {
  *   rateLimitMax: number,
  *   loginRateLimitMax: number,
  *   trustProxy: boolean | number | string,
+ *   shop: { name: string, address: string | null, phone: string | null },
  * }} Validated configuration object.
  */
 export function loadConfig(overrides = {}) {
@@ -123,7 +149,15 @@ export function loadConfig(overrides = {}) {
   // prevents accidentally deploying an insecure server.
   if (!isTest && jwtSecret.length < MIN_JWT_SECRET_LENGTH) {
     throw new Error(
-      `JWT_SECRET must be set and at least ${MIN_JWT_SECRET_LENGTH} characters long.`,
+      `JWT_SECRET must be set and at least ${MIN_JWT_SECRET_LENGTH} characters long. ${GENERATE_SECRET_HINT}`,
+    );
+  }
+
+  // Why: A long but publicly known secret is as unsafe as no secret at all, so production
+  // refuses placeholder or published values before the port opens.
+  if (isProduction && isPublicOrPlaceholderSecret(jwtSecret)) {
+    throw new Error(
+      `JWT_SECRET is a placeholder or publicly known value and must not be used when NODE_ENV=production. ${GENERATE_SECRET_HINT}`,
     );
   }
 
@@ -148,6 +182,14 @@ export function loadConfig(overrides = {}) {
     }
   }
 
+  // Why: A hash that cannot be parsed would make every login fail with "Invalid username or
+  // password", which looks like a wrong password. Say what is wrong at startup instead.
+  if (shopPasswordHash.trim() && !isValidPasswordHash(shopPasswordHash.trim())) {
+    throw new Error(
+      'SHOP_PASSWORD_HASH is not a valid scrypt hash. Generate a new one with "npm run hash-password".',
+    );
+  }
+
   const corsOrigins = overrides.corsOrigins ?? parseCorsOrigins(rawCorsOrigin);
   const rateLimitMax = parsePositiveInt(
     overrides.rateLimitMax ?? process.env.RATE_LIMIT_MAX,
@@ -160,6 +202,12 @@ export function loadConfig(overrides = {}) {
     'LOGIN_RATE_LIMIT_MAX',
   );
   const trustProxy = parseTrustProxy(overrides.trustProxy ?? process.env.TRUST_PROXY);
+  // Why: Printed at the top of every receipt. Optional, so a fresh clone still starts.
+  const shop = {
+    name: (overrides.shop?.name ?? process.env.SHOP_NAME ?? '').trim() || 'Book Shop',
+    address: (overrides.shop?.address ?? process.env.SHOP_ADDRESS ?? '').trim() || null,
+    phone: (overrides.shop?.phone ?? process.env.SHOP_PHONE ?? '').trim() || null,
+  };
 
   return {
     nodeEnv,
@@ -167,9 +215,12 @@ export function loadConfig(overrides = {}) {
     jwtExpiresIn,
     shopUsername,
     shopPasswordHash,
+    // Why: An older, cheaper hash still logs in; the server only warns so the owner can upgrade.
+    passwordHashNeedsRehash: needsRehash(shopPasswordHash.trim()),
     corsOrigins,
     rateLimitMax,
     loginRateLimitMax,
     trustProxy,
+    shop,
   };
 }

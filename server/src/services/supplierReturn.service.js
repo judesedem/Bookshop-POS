@@ -2,10 +2,16 @@
 // Runs stock checks, stock reduction, and record insertion inside ONE store.transaction() without changing latest_cost.
 
 import { AppError } from '../errors/AppError.js';
+import { assertReference, fieldConflict, fieldError } from '../errors/fieldErrors.js';
 import { createSupplierReturnRepository } from '../repositories/supplierReturn.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
 import { paginate } from '../utils/pagination.js';
+import {
+  assertSameIdempotentRequest,
+  isSameOptionalDate,
+  toStoredOptionalText,
+} from './idempotency.js';
 
 /**
  * Attach derived supplier_id and server-computed total (pesewas) to a stored supplier_return record.
@@ -36,13 +42,15 @@ function formatReturnResponse(record, supplierId) {
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
- *   createSupplierReturn: (input: {
+ *   createSupplierReturn: (
+ *     idempotencyKey: string,
+ *     input: {
  *     product_id: string,
  *     quantity: number,
  *     unit_cost: number,
  *     reason?: string,
  *     returned_at?: string,
- *   }) => Promise<Record<string, unknown>>,
+ *   }) => Promise<{ record: Record<string, unknown>, replayed: boolean }>,
  *   listSupplierReturns: (filters?: {
  *     supplier_id?: string,
  *     from?: string,
@@ -62,6 +70,7 @@ export function createSupplierReturnService(store) {
   /**
    * Record a supplier return atomically, decreasing product stock without changing latest_cost.
    *
+   * @param {string} idempotencyKey - Validated UUID from the Idempotency-Key header.
    * @param {{
    *   product_id: string,
    *   quantity: number,
@@ -69,41 +78,64 @@ export function createSupplierReturnService(store) {
    *   reason?: string,
    *   returned_at?: string,
    * }} input - Validated supplier return payload.
-   * @returns {Promise<Record<string, unknown>>} Saved return with derived supplier_id and total.
+   * @returns {Promise<{ record: Record<string, unknown>, replayed: boolean }>} Saved record, or the
+   *   original record when a matching Idempotency-Key is replayed.
    */
-  async function createSupplierReturn({ product_id, quantity, unit_cost, reason, returned_at }) {
+  async function createSupplierReturn(
+    idempotencyKey,
+    { product_id, quantity, unit_cost, reason, returned_at },
+  ) {
     const returnId = generateId();
     const returnedAt = normalizeToUtcIso(returned_at);
 
     // Why: Checking product stock, verifying the supplier is active, decreasing stock, and
     // saving the return inside ONE transaction guarantees stock can never drop below 0.
     return store.transaction((draft) => {
-      const product = returnRepository.getProductInDraft(draft, product_id);
-      if (!product) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Product "${product_id}" does not exist.`);
+      // Why: Check the Idempotency-Key first so a retried return replays the original instead of
+      // removing the stock and reducing the supplier's debt twice.
+      const existing = returnRepository.findByIdempotencyKeyInDraft(draft, idempotencyKey);
+      if (existing) {
+        assertSameIdempotentRequest(
+          idempotencyKey,
+          existing.product_id === product_id &&
+            existing.quantity === quantity &&
+            existing.unit_cost === unit_cost &&
+            existing.reason === toStoredOptionalText(reason) &&
+            isSameOptionalDate(returned_at, existing.returned_at),
+        );
+        const existingProduct = returnRepository.getProductInDraft(draft, existing.product_id);
+        return {
+          record: formatReturnResponse(
+            existing,
+            existingProduct ? existingProduct.supplier_id : null,
+          ),
+          replayed: true,
+        };
       }
 
+      const product = returnRepository.getProductInDraft(draft, product_id);
+      assertReference(product, 'product_id', 'Product', product_id, { requireActive: false });
+
       const supplier = returnRepository.getSupplierInDraft(draft, product.supplier_id);
+      // Why: The supplier comes from the product, so its problems are reported on product_id.
+      // An inactive supplier is allowed on purpose: sending unsold stock back reverses existing
+      // business and lowers the debt, which is exactly what a shop does when it stops dealing with
+      // a publisher (same rule as supplier payments).
       if (!supplier) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
+        throw fieldError(
+          'product_id',
+          'SUPPLIER_NOT_FOUND',
           `Supplier "${product.supplier_id}" does not exist.`,
-        );
-      }
-      if (!supplier.active) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
-          `Supplier "${product.supplier_id}" is inactive.`,
+          { supplier_id: product.supplier_id },
         );
       }
 
       if (quantity > product.quantity) {
-        throw new AppError(
-          409,
-          'CONFLICT',
+        throw fieldConflict(
+          'quantity',
+          'INSUFFICIENT_STOCK',
           `Return quantity (${quantity}) exceeds available stock (${product.quantity}).`,
+          { product_id, requested: quantity, available: product.quantity },
         );
       }
 
@@ -114,12 +146,13 @@ export function createSupplierReturnService(store) {
         product_id,
         quantity,
         unit_cost,
-        reason: reason === undefined || reason === '' ? null : reason,
+        reason: toStoredOptionalText(reason),
         returned_at: returnedAt,
+        idempotency_key: idempotencyKey,
       };
 
       returnRepository.insert(draft, record);
-      return formatReturnResponse(record, product.supplier_id);
+      return { record: formatReturnResponse(record, product.supplier_id), replayed: false };
     });
   }
 
@@ -149,29 +182,28 @@ export function createSupplierReturnService(store) {
 
     const filtered = returnRepository
       .list()
+      // Why: Parse each date once here, not twice per comparison inside the sort.
       .map((record, index) => ({
         record,
         supplierId: productSupplierMap.get(record.product_id) ?? null,
         index,
+        time: toUtcTimestamp(record.returned_at, 'start'),
       }))
-      .filter(({ record, supplierId }) => {
+      .filter(({ supplierId, time }) => {
         if (supplier_id && supplierId !== supplier_id) {
           return false;
         }
-        const returnedTime = toUtcTimestamp(record.returned_at, 'start');
-        if (fromTime !== null && returnedTime < fromTime) {
+        if (fromTime !== null && time < fromTime) {
           return false;
         }
-        if (toTime !== null && returnedTime > toTime) {
+        if (toTime !== null && time > toTime) {
           return false;
         }
         return true;
       })
       // Why: Sort newest first by returned_at, breaking exact timestamp ties by insertion order.
       .sort((a, b) => {
-        const diff =
-          toUtcTimestamp(b.record.returned_at, 'start') -
-          toUtcTimestamp(a.record.returned_at, 'start');
+        const diff = b.time - a.time;
         return diff !== 0 ? diff : b.index - a.index;
       });
 

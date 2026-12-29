@@ -2,10 +2,19 @@
 // Every delivery runs inside one store.transaction() so all checks, stock updates, and inserts are atomic.
 
 import { AppError } from '../errors/AppError.js';
+import {
+  assertReference,
+  detail,
+  errorWithDetails,
+  fieldError,
+  referenceProblem,
+} from '../errors/fieldErrors.js';
 import { createDeliveryRepository } from '../repositories/delivery.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
+import { isSafeTotal } from '../utils/money.js';
 import { paginate } from '../utils/pagination.js';
+import { assertSameIdempotentRequest, isSameOptionalDate } from './idempotency.js';
 
 /**
  * Compute the total cost of a delivery's lines in integer pesewas.
@@ -39,21 +48,34 @@ function formatDeliveryResponse(delivery, lines) {
 }
 
 /**
+ * Check whether incoming delivery lines match stored delivery items, ignoring line order.
+ *
+ * @param {Array<{ product_id: string, quantity: number, unit_cost: number }>} incoming - Request lines.
+ * @param {Array<{ product_id: string, quantity: number, unit_cost: number }>} stored - Stored items.
+ * @returns {boolean} True when both contain the same product, quantity, and unit_cost on every line.
+ */
+function isSameDeliveryLines(incoming, stored) {
+  const toKey = (line) => `${line.product_id}:${line.quantity}:${line.unit_cost}`;
+  const incomingKeys = incoming.map(toKey).sort();
+  const storedKeys = stored.map(toKey).sort();
+  return (
+    incomingKeys.length === storedKeys.length &&
+    incomingKeys.every((key, index) => key === storedKeys[index])
+  );
+}
+
+/**
  * Create the delivery service bound to a store instance.
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
- *   createDelivery: (input: {
+ *   createDelivery: (
+ *     idempotencyKey: string,
+ *     input: {
  *     supplier_id: string,
  *     delivered_at?: string,
  *     lines: Array<{ product_id: string, quantity: number, unit_cost: number }>,
- *   }) => Promise<{
- *     delivery_id: string,
- *     supplier_id: string,
- *     delivered_at: string,
- *     lines: Array<{ delivery_id: string, product_id: string, quantity: number, unit_cost: number }>,
- *     total: number,
- *   }>,
+ *   }) => Promise<{ record: Record<string, unknown>, replayed: boolean }>,
  *   listDeliveries: (filters?: {
  *     supplier_id?: string,
  *     from?: string,
@@ -73,73 +95,119 @@ export function createDeliveryService(store) {
   /**
    * Record a new supplier delivery atomically, updating product stock and latest_cost.
    *
+   * @param {string} idempotencyKey - Validated UUID from the Idempotency-Key header.
    * @param {{
    *   supplier_id: string,
    *   delivered_at?: string,
    *   lines: Array<{ product_id: string, quantity: number, unit_cost: number }>,
    * }} input - Validated delivery payload.
-   * @returns {Promise<{
-   *   delivery_id: string,
-   *   supplier_id: string,
-   *   delivered_at: string,
-   *   lines: Array<{ delivery_id: string, product_id: string, quantity: number, unit_cost: number }>,
-   *   total: number,
-   * }>} Saved delivery with lines and server-computed total in pesewas.
+   * @returns {Promise<{ record: Record<string, unknown>, replayed: boolean }>} Saved record, or the
+   *   original record when a matching Idempotency-Key is replayed.
    */
-  async function createDelivery({ supplier_id, delivered_at, lines }) {
+  async function createDelivery(idempotencyKey, { supplier_id, delivered_at, lines }) {
     const deliveryId = generateId();
     const deliveredAt = normalizeToUtcIso(delivered_at);
 
     // Why: Every check, stock increase, latest_cost update, and insert runs inside ONE
     // transaction so if any product is missing or inactive, nothing is written to memory or disk.
     return store.transaction((draft) => {
+      // Why: Check the Idempotency-Key first so a retried delivery replays the original instead of
+      // adding the same stock and supplier debt a second time.
+      const existing = deliveryRepository.findByIdempotencyKeyInDraft(draft, idempotencyKey);
+      if (existing) {
+        const existingItems = deliveryRepository.getItemsByDeliveryIdInDraft(
+          draft,
+          existing.delivery_id,
+        );
+        assertSameIdempotentRequest(
+          idempotencyKey,
+          existing.supplier_id === supplier_id &&
+            isSameOptionalDate(delivered_at, existing.delivered_at) &&
+            isSameDeliveryLines(lines, existingItems),
+        );
+        return { record: formatDeliveryResponse(existing, existingItems), replayed: true };
+      }
+
       const supplier = deliveryRepository.getSupplierInDraft(draft, supplier_id);
-      if (!supplier) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Supplier "${supplier_id}" does not exist.`);
-      }
-      if (!supplier.active) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Supplier "${supplier_id}" is inactive.`);
-      }
+      assertReference(supplier, 'supplier_id', 'Supplier', supplier_id);
 
       const seenProductIds = new Set();
+      const lineProblems = [];
 
-      // Why: Validate all lines BEFORE mutating any product in the draft so duplicate lines,
-      // missing/inactive products, or supplier mismatches fail cleanly.
-      for (const line of lines) {
+      // Why: Check all lines BEFORE mutating any product in the draft, and report every bad line
+      // at once, so a delivery note with several mistakes is fixed in one go.
+      lines.forEach((line, index) => {
+        const field = `lines.${index}`;
         if (seenProductIds.has(line.product_id)) {
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            `Duplicate product_id "${line.product_id}" in delivery lines.`,
+          lineProblems.push(
+            detail(
+              `${field}.product_id`,
+              'DUPLICATE_LINE',
+              `Duplicate product_id "${line.product_id}" in delivery lines.`,
+              { product_id: line.product_id },
+            ),
           );
+          return;
         }
         seenProductIds.add(line.product_id);
 
         const product = deliveryRepository.getProductInDraft(draft, line.product_id);
-        if (!product) {
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            `Product "${line.product_id}" does not exist.`,
-          );
-        }
-        if (!product.active) {
-          throw new AppError(400, 'VALIDATION_ERROR', `Product "${line.product_id}" is inactive.`);
+        const problem = referenceProblem(
+          product,
+          `${field}.product_id`,
+          'Product',
+          line.product_id,
+        );
+        if (problem) {
+          lineProblems.push(problem);
+          return;
         }
         // Why: Data model Rule 3 requires every product in a delivery to belong to that supplier.
         if (product.supplier_id !== supplier_id) {
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            `Product "${line.product_id}" does not belong to supplier "${supplier_id}".`,
+          lineProblems.push(
+            detail(
+              `${field}.product_id`,
+              'WRONG_SUPPLIER',
+              `Product "${line.product_id}" does not belong to supplier "${supplier_id}".`,
+              { product_id: line.product_id, product_supplier_id: product.supplier_id },
+            ),
+          );
+          return;
+        }
+
+        // Why: Stock value (quantity × latest_cost) must stay an exact integer, so refuse a line
+        // that would push this product's stock value past Number.MAX_SAFE_INTEGER.
+        if (!isSafeTotal((product.quantity + line.quantity) * line.unit_cost)) {
+          lineProblems.push(
+            detail(
+              `${field}.quantity`,
+              'TOTAL_TOO_LARGE',
+              `Line for product "${line.product_id}" would make its stock value too large to record exactly.`,
+              { product_id: line.product_id },
+            ),
           );
         }
+      });
+
+      if (lineProblems.length > 0) {
+        throw errorWithDetails(400, 'VALIDATION_ERROR', lineProblems);
+      }
+
+      // Why: Many maximum-size lines could add up past Number.MAX_SAFE_INTEGER, after which the
+      // delivery total and the supplier's debt would no longer be exact pesewas.
+      if (!isSafeTotal(computeDeliveryTotal(lines))) {
+        throw fieldError(
+          'lines',
+          'TOTAL_TOO_LARGE',
+          'Delivery total is too large to record exactly. Check the quantities and unit costs.',
+        );
       }
 
       const deliveryRecord = {
         delivery_id: deliveryId,
         supplier_id,
         delivered_at: deliveredAt,
+        idempotency_key: idempotencyKey,
       };
 
       const itemRecords = lines.map((line) => ({
@@ -163,7 +231,7 @@ export function createDeliveryService(store) {
       deliveryRepository.insertDelivery(draft, deliveryRecord);
       deliveryRepository.insertDeliveryItems(draft, itemRecords);
 
-      return formatDeliveryResponse(deliveryRecord, itemRecords);
+      return { record: formatDeliveryResponse(deliveryRecord, itemRecords), replayed: false };
     });
   }
 
@@ -192,25 +260,27 @@ export function createDeliveryService(store) {
     // Why: Filter, sort, and paginate raw delivery headers first so we only load items and
     // compute totals for the deliveries actually returned on this page.
     const sorted = allDeliveries
-      .map((delivery, index) => ({ delivery, index }))
-      .filter(({ delivery }) => {
+      // Why: Parse each date once here, not twice per comparison inside the sort.
+      .map((delivery, index) => ({
+        delivery,
+        index,
+        time: toUtcTimestamp(delivery.delivered_at, 'start'),
+      }))
+      .filter(({ delivery, time }) => {
         if (supplier_id && delivery.supplier_id !== supplier_id) {
           return false;
         }
-        const deliveredTime = toUtcTimestamp(delivery.delivered_at, 'start');
-        if (fromTime !== null && deliveredTime < fromTime) {
+        if (fromTime !== null && time < fromTime) {
           return false;
         }
-        if (toTime !== null && deliveredTime > toTime) {
+        if (toTime !== null && time > toTime) {
           return false;
         }
         return true;
       })
       // Why: Sort newest first by delivered_at, breaking exact timestamp ties by insertion order.
       .sort((a, b) => {
-        const diff =
-          toUtcTimestamp(b.delivery.delivered_at, 'start') -
-          toUtcTimestamp(a.delivery.delivered_at, 'start');
+        const diff = b.time - a.time;
         return diff !== 0 ? diff : b.index - a.index;
       })
       .map(({ delivery }) => delivery);

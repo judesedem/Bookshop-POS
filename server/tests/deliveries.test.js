@@ -88,6 +88,7 @@ describe('Stage 8: /api/v1/deliveries', () => {
 
     const res = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -102,6 +103,9 @@ describe('Stage 8: /api/v1/deliveries', () => {
       ),
       supplier_id: supplier.supplier_id,
       delivered_at: '2026-11-15T10:00:00.000Z',
+      idempotency_key: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      ),
       lines: [
         {
           delivery_id: res.body.data.delivery_id,
@@ -125,6 +129,7 @@ describe('Stage 8: /api/v1/deliveries', () => {
 
     const res = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -155,6 +160,7 @@ describe('Stage 8: /api/v1/deliveries', () => {
 
     const first = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -164,6 +170,7 @@ describe('Stage 8: /api/v1/deliveries', () => {
 
     const second = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -261,7 +268,11 @@ describe('Stage 8: /api/v1/deliveries', () => {
     ];
 
     for (const payload of invalidPayloads) {
-      const res = await request(app).post('/api/v1/deliveries').set(authHeader).send(payload);
+      const res = await request(app)
+        .post('/api/v1/deliveries')
+        .set('Idempotency-Key', generateId())
+        .set(authHeader)
+        .send(payload);
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     }
@@ -281,6 +292,7 @@ describe('Stage 8: /api/v1/deliveries', () => {
 
     const res = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -309,6 +321,7 @@ describe('Stage 8: /api/v1/deliveries', () => {
 
     const d1 = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplierA.supplier_id,
@@ -317,6 +330,7 @@ describe('Stage 8: /api/v1/deliveries', () => {
       });
     const d2 = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplierB.supplier_id,
@@ -325,6 +339,7 @@ describe('Stage 8: /api/v1/deliveries', () => {
       });
     const d3 = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplierA.supplier_id,
@@ -377,6 +392,7 @@ describe('Stage 8: /api/v1/deliveries', () => {
 
     const created = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -401,7 +417,10 @@ describe('Stage 8: /api/v1/deliveries', () => {
   });
 
   it('returns 401 UNAUTHORIZED when called without a token', async () => {
-    const postRes = await request(app).post('/api/v1/deliveries').send({});
+    const postRes = await request(app)
+      .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
+      .send({});
     expect(postRes.status).toBe(401);
     expect(postRes.body.error.code).toBe('UNAUTHORIZED');
 

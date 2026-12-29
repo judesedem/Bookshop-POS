@@ -2,6 +2,7 @@
 // Uses isolated temp-file test apps via createTestApp() so no real .env or data file is touched.
 
 import jwt from 'jsonwebtoken';
+import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import pino from 'pino';
 import request from 'supertest';
@@ -307,5 +308,67 @@ describe('Stage 7: Authentication, rate limiting, and CORS', () => {
     });
     expect(validProdConfig.corsOrigins).toEqual(['https://pos.example.com']);
     expect(validProdConfig.trustProxy).toBe(1);
+  });
+
+  it('refuses placeholder or publicly known JWT secrets when NODE_ENV=production', () => {
+    const validHash = 'scrypt$N=16384,r=8,p=1$00112233445566778899aabbccddeeff$' + 'a'.repeat(128);
+    const publicSecrets = [
+      // The value that used to ship in .env.example.
+      'replace-with-a-long-random-secret-at-least-32-chars',
+      // The test-only fallback secret, which is public in this repository.
+      'test-only-jwt-secret-must-be-at-least-32-chars',
+      'please-change-me-to-something-long-and-random',
+      'your-secret-goes-here-make-it-long-enough-ok',
+    ];
+
+    for (const jwtSecret of publicSecrets) {
+      expect(() =>
+        loadConfig({
+          nodeEnv: 'production',
+          jwtSecret,
+          corsOrigin: 'https://pos.example.com',
+          shopPasswordHash: validHash,
+        }),
+      ).toThrow(/placeholder or publicly known/);
+    }
+
+    // Development keeps working with an old .env copied from the previous example.
+    expect(() =>
+      loadConfig({
+        nodeEnv: 'development',
+        isTest: false,
+        jwtSecret: 'replace-with-a-long-random-secret-at-least-32-chars',
+      }),
+    ).not.toThrow();
+  });
+
+  it('ships .env.example without a usable JWT_SECRET value', () => {
+    const example = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
+    expect(example).toMatch(/^JWT_SECRET=$/m);
+  });
+
+  it('rejects a correctly signed token without exp once it is older than JWT_EXPIRES_IN', async () => {
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    // Why: Set iat by hand to simulate a token minted 9 hours ago with no exp claim
+    // (what an attacker holding a leaked secret might create).
+    const oldNoExpToken = jwt.sign(
+      { sub: credentials.username, iat: nowSeconds - 9 * 60 * 60 },
+      config.jwtSecret,
+      { algorithm: 'HS256' },
+    );
+    const freshNoExpToken = jwt.sign({ sub: credentials.username }, config.jwtSecret, {
+      algorithm: 'HS256',
+    });
+
+    const oldRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${oldNoExpToken}`);
+    expect(oldRes.status).toBe(401);
+    expect(oldRes.body.error.code).toBe('UNAUTHORIZED');
+
+    const freshRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${freshNoExpToken}`);
+    expect(freshRes.status).toBe(200);
   });
 });

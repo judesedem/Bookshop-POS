@@ -20,8 +20,14 @@ export function createDeliveryController(deliveryService) {
    * @returns {Promise<import('express').Response>} 201 response with the created delivery.
    */
   async function create(req, res) {
-    const delivery = await deliveryService.createDelivery(req.validated.body);
-    return res.status(201).json({ data: delivery });
+    const { record, replayed } = await deliveryService.createDelivery(
+      req.validated.headers['idempotency-key'],
+      req.validated.body,
+    );
+
+    // Why: 200 tells the client this was a replay of an already-saved request (same
+    // Idempotency-Key), while 201 means a new record was created just now.
+    return res.status(replayed ? 200 : 201).json({ data: record });
   }
 
   /**

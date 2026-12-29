@@ -485,3 +485,103 @@ How to test it:
   - Hardened `.github/workflows/ci.yml` (`permissions: contents: read`, `concurrency` with `cancel-in-progress: true`, `timeout-minutes: 10`, `persist-credentials: false`, and live-verified 40-char commit SHAs for `actions/checkout` and `actions/setup-node`), added `.github/dependabot.yml` for weekly grouped updates, and added `.github/pull_request_template.md`.
   - Added `server/scripts/backup.js` (`npm run backup`) to copy `DATA_FILE` to colon-free UTC filenames in `server/backups/`, validate JSON before succeeding, prune to the newest 14 backups, and keep `backups/` git-ignored.
 - **How to test:** Run `cd server && npm test && npm run lint && npm run format && npm run format:check`.
+
+## 2026-12-29 — Review fixes F1, F4 and F6
+
+- **Files created or changed:** `server/.env.example`, `server/README.md`, `server/AI_GUIDE.md`, `server/src/config/env.js`, `server/src/middleware/requireAuth.js`, `server/src/middleware/errorHandler.js`, `server/src/routes/index.js`, `server/src/schemas/limits.schema.js` (new), `server/src/utils/money.js` (new), `server/src/schemas/delivery.schema.js`, `server/src/schemas/sale.schema.js`, `server/src/schemas/customerPayment.schema.js`, `server/src/schemas/supplierPayment.schema.js`, `server/src/schemas/saleReturn.schema.js`, `server/src/schemas/supplierReturn.schema.js`, `server/src/schemas/stockAdjustment.schema.js`, `server/src/services/delivery.service.js`, `server/src/services/sale.service.js`, `server/tests/auth.test.js`, `server/tests/app.test.js`, `server/tests/limits.test.js` (new), `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - F1: `.env.example` no longer ships a usable `JWT_SECRET`; the old placeholder was 51 characters, passed the length check, and let anyone forge tokens. Production now refuses the old placeholder, the test fallback secret and anything that reads like a placeholder, and the error message prints the command that generates a random secret. Development still accepts an old `.env` so local setups keep working. `requireAuth` also passes `maxAge: JWT_EXPIRES_IN`, so a token without an `exp` claim cannot live forever.
+  - F4: One shared set of limits (`MAX_QUANTITY` 100000, `MAX_MONEY_PESEWAS` GH₵10,000,000, `MAX_LINES` 500) on every quantity, money field and lines array, so a barcode scanned into a quantity field is rejected. Deliveries and sales also check that their computed totals (and a delivery's resulting stock value) stay exact integers.
+  - F6: `errorHandler` now maps framework 4xx errors to `413 PAYLOAD_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE` or `400 BAD_REQUEST` with fixed messages instead of a misleading `500` and an error-level log line.
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases: `tests/limits.test.js`, the last three cases in `tests/auth.test.js`, and the last four cases in `tests/app.test.js`.
+
+## 2026-12-29 — Review fix F3: Idempotency-Key on every money and stock write
+
+- **Files created or changed:** `server/src/schemas/idempotency.schema.js` (new), `server/src/services/idempotency.js` (new), `server/src/schemas/sale.schema.js`, `server/src/routes/{customerPayment,supplierPayment,delivery,saleReturn,supplierReturn,stockAdjustment}.routes.js`, the matching six controllers, services and repositories, `server/tests/idempotency.test.js` (new), `server/tests/{customerCredit,deliveries,futureDates,limits,reports,returnsAdjustments,supplierMoney}.test.js`, `server/README.md`, `server/AI_GUIDE.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Made `Idempotency-Key` required (not optional) on customer payments, supplier payments, deliveries, sale returns, supplier returns and stock adjustments, the same as sales. On mobile data a request often succeeds while its response is lost; without a key the retry recorded the payment, delivery or refund twice. Required keys mean no client can forget them, and no front end exists yet that this breaks.
+  - The key check runs first inside the transaction, before any business rule. Otherwise a retried payment that cleared the whole balance would fail the overpayment check with `409` instead of telling the client it was already saved.
+  - Replays return `200` with the original record; reusing a key with different details returns `422`. An omitted date on a retry counts as the same request; delivery lines match regardless of order.
+  - Keys are scoped to each collection (one key per endpoint), stored as `idempotency_key`, and shown in the response, matching sales.
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases are in `tests/idempotency.test.js`; existing POST tests now send `Idempotency-Key`.
+
+## 2026-12-29 — Review fix F2: master-data endpoints and seed data
+
+- **Files created or changed:** `server/src/{schemas,repositories,services,controllers,routes}/` for `supplier`, `customer`, `level`, `attribute` and `product` (new), `server/src/repositories/collection.repository.js`, `server/src/schemas/common.schema.js`, `server/src/services/masterData.js`, `server/src/utils/text.js` (new), `server/src/routes/index.js`, `server/scripts/seed/masterData.seed.js` (new), `server/scripts/seed/index.js`, `server/tests/masterData.test.js` (new), `server/README.md`, `server/AI_GUIDE.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Added suppliers, customers, levels, attributes (with values) and products, following the brands template: `POST`, `GET` list, `GET /:id`, `PATCH`, and no `DELETE` (hide with `active: false`). Without them no supplier, product or customer could be created through the API, so every shop workflow was blocked.
+  - Products expose the Point of Sale search (`q`, filters, paging) and an exact `GET /products/by-barcode/:barcode` for scanners. Responses include level, brand and attribute names so the till needs no extra calls.
+  - Product `quantity` and `latest_cost` are never accepted: stock only moves through deliveries, sales, returns and adjustments, so every unit has a record. `type` and `supplier_id` are fixed after creation, because supplier debt for supplier returns is derived through `product.supplier_id`.
+  - Rule 4 uniqueness counts inactive products and compares names ignoring case, accents and spacing. Pasted invisible characters are stripped, so "Bic" and "Bic\u200b" cannot both exist.
+  - Customer names are not unique (two "Kofi"s are normal); phone search matches on digits.
+  - Added `active` to levels, attributes and attribute values, matching every other pick list.
+  - `npm run seed` now creates realistic sample data through the real services, including one opening-stock delivery per supplier, and `--force` re-runs never double anything.
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check`. The last test in `tests/masterData.test.js` runs a whole shop day through the API only.
+
+## 2026-12-29 — Review fix F5: field-mappable error details
+
+- **Files created or changed:** `server/src/errors/AppError.js`, `server/src/errors/fieldErrors.js` (new), `server/src/middleware/errorHandler.js`, `server/src/middleware/validate.js`, every route file that checked more than one part of the request, the sale, delivery, payment, return, adjustment, product, supplier, level, brand and attribute services, `server/src/services/idempotency.js`, `server/tests/errorDetails.test.js` (new), `server/README.md`, `server/AI_GUIDE.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - Kept `error.code` and `error.message` exactly as before and added `error.details: [{ field, location, code, message, ...data }]`. Existing clients and tests keep working, and a form can now put each problem next to its input without parsing an English string.
+  - Detail codes are stable UPPER_SNAKE values (Zod issue codes upper-cased, plus business codes such as `INSUFFICIENT_STOCK` with `available`, `EXCEEDS_BALANCE` with `balance_owed`, `REQUIRED_FOR_CREDIT`). The front end owns the shopkeeper-facing wording, keyed on the code, so wording can change without breaking clients.
+  - Kept the top-level code broad (`VALIDATION_ERROR`, `CONFLICT`) instead of inventing one top-level code per case, which would have been a breaking change for every client; the specific reason lives in `details[].code`.
+  - Sales and deliveries now report every bad line in one response, so the shopkeeper fixes the whole cart at once instead of one error per tap.
+  - `validateRequest()` checks headers, URL, query and body in one pass, so a missing `Idempotency-Key` no longer hides the body errors.
+  - A body sent without `Content-Type: application/json` now says so, instead of the Zod text "expected object, received undefined".
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases are in `tests/errorDetails.test.js`.
+
+## 2026-12-29 — Review fix F7: Point of Sale gaps
+
+- **Files created or changed:** `server/src/services/sale.service.js`, `server/src/services/saleVoid.service.js` (new), `server/src/controllers/sale.controller.js`, `server/src/routes/sale.routes.js`, `server/src/routes/index.js`, `server/src/schemas/sale.schema.js`, `server/src/services/saleReturn.service.js`, `server/src/services/report.service.js`, `server/src/store/jsonStore.js` (new `sale_void` collection), `server/src/config/env.js`, `server/.env.example`, `server/tests/pointOfSale.test.js` (new), `server/tests/{sales,customerCredit,returnsAdjustments,reports}.test.js`, `server/README.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - `POST /sales/preview` prices and checks a cart with the same code path as `POST /sales`, on a read snapshot, and writes nothing. It returns `200` with every problem, so the till can show out-of-stock lines and the credit warning before Pay.
+  - **Behaviour change:** an over-limit credit sale is now refused (`409 CREDIT_LIMIT_EXCEEDED`) until the request carries `confirm_credit_limit: true`. Before, the sale was already saved when the warning arrived, so Rule 6's "the shopkeeper can confirm" was impossible. Changed now, while no front end depends on the old behaviour.
+  - Sale responses add `product_name`, `customer_name`, `balance_due`, `voided` and `voided_at`, and no longer include `unit_cost` (the buying price), so a printed payload cannot reveal the margin. Reports still read `unit_cost` from the stored line. The product name is copied onto the stored line at sale time, so a later rename does not change old receipts.
+  - `GET /sales/:sale_id/receipt` returns print-ready data, with the shop header from `SHOP_NAME`, `SHOP_ADDRESS` and `SHOP_PHONE` and the customer's current balance.
+  - `POST /sales/:sale_id/void` undoes a mistaken sale in one write: a `sale_return` with `kind: "void"` for each unit not already returned, the normal refund split, and a `sale_void` record. Reports show `voids_total` apart from `returns_total`, so the day's report no longer shows returns that never happened. Correcting a wrong customer or payment type is now: void, then ring it up again.
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases are in `tests/pointOfSale.test.js`.
+
+## 2026-12-29 — Review fix F8: write and read cost of the JSON store
+
+- **Files created or changed:** `server/src/store/jsonStore.js`, `server/src/services/{sale,customerPayment,supplierPayment,delivery,saleReturn,supplierReturn,stockAdjustment}.service.js`, `server/scripts/benchmark.js` (new), `server/package.json` (`npm run bench`), `server/tests/store.test.js`, `server/tests/{customerCredit,supplierMoney,reports,returnsAdjustments,sales}.test.js`, `server/AI_GUIDE.md`, `server/README.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - The store keeps records **frozen and shared** (structural sharing, as in Immer or Redux). A transaction gets a draft whose collections are shallow-copied only when first touched, so a sale no longer deep-clones the whole database. Records a transaction adds are copied and frozen on commit, so a kept reference cannot change stored data. Rollback still works: nothing is swapped in until the file is written.
+  - `read()` returns a new array of frozen records instead of a deep copy of the whole collection.
+  - The file is written as **compact JSON** (about 25% smaller), and the store caches each collection's JSON text: unchanged collections reuse it, and a pure append (sales, payments, returns) only serializes the new records.
+  - **Rule change for code:** a stored record must be replaced, never edited in place; editing throws a `TypeError` and rolls back. Every repository already worked this way; five test helpers that edited records directly were updated.
+  - The seven list endpoints parsed each date twice per comparison inside `sort`; they now parse it once per record.
+  - Measured at 100,000 two-line sales (`npm run bench`): one sale 600–790 ms → 180 ms, `GET /sales` 340–390 ms → 37 ms, dashboard 450–570 ms → 153 ms. The cost is about 55 MB more memory at rest for the cached text; both versions run in a 384 MB heap.
+  - What remains is writing the whole file on each change (about 120 ms at 55 MB). SQLite behind the existing repositories is the fix for that, and stays the open storage decision.
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check && npm run bench`.
+
+## 2026-12-29 — Review fix F9: setup and examples that work as written
+
+- **Files changed:** `README.md`, `server/README.md`, `server/.env.example`, `server/scripts/hash-password.js`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - The root README now has the real setup: Node 22.13.0+, `cp .env.example .env`, the two secrets, `seed`, `dev` and a health check, then points to `server/README.md`. Before, `npm start` crashed on the missing `JWT_SECRET` and step 3 went to a `client/` folder that does not exist; it is now listed as not started. The "test checklist" that never existed is removed.
+  - The server README's sale example used a placeholder product UUID and could not succeed. It is replaced by a "Your first sale" walkthrough (log in, scan a seeded barcode, preview, sell, receipt) that needs only `curl` and `node` and prints the server's error code if a step fails. It was run as written on a fresh copy with a throwaway `.env` and data file.
+  - `npm run hash-password` now asks for the password twice at a hidden prompt (at least 8 characters), so it is not saved in shell history or visible in the process list. Piped input works for scripts; an argument still works, with a warning.
+  - The error-code table gains `CREDIT_LIMIT_EXCEEDED`, `ALREADY_VOIDED` and `NOTHING_TO_VOID` from F7.
+- **How to test:** follow the root README on a fresh clone, then run the walkthrough block in `server/README.md` with your password.
+
+## 2026-12-29 — Review fix F10: one list shape and one inactive-record rule
+
+- **Files created or changed:** `server/src/services/{brand,level,attribute,customerBalance,supplierBalance,report,supplierReturn,stockAdjustment,sale}.service.js`, `server/src/controllers/{brand,level,attribute,customerBalance,supplierBalance,report}.controller.js`, `server/src/schemas/{brand,level,attribute,customerBalance,supplierBalance,report}.schema.js`, `server/src/routes/{customerBalance,supplierBalance}.routes.js`, `server/tests/consistency.test.js` (new), `server/tests/{customerCredit,supplierMoney,reports,returnsAdjustments}.test.js`, `server/README.md`, `server/AI_GUIDE.md`, `docs/data-model.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - **Every list is `{ data, meta }`** with `page` and `limit`. Brands, levels, attributes, both balances lists and top products returned bare arrays; they now page, and brands, levels and attributes also gained `?q=` search and name sorting like suppliers and customers. Top products keeps `limit` default 10, so page 1 is still the top 10. A test walks all 17 list endpoints.
+  - The balances lists now include `name` and `phone`, so a debts screen can show who owes without a lookup per row, and accept `?q=` and `?active=`.
+  - **Performance bug found while doing this:** each customer's balance re-totalled every sale line, so the balances list, the debts report and the dashboard took about 10.5 s with 500 customers and 100,000 sales. Balances are now computed by a calculator that indexes the data once: 55 ms, 39 ms and 200 ms. One customer's balance (used inside every credit sale) narrows to their own records first: 29 ms → 19 ms. Same change for suppliers.
+  - **One inactive rule:** inactive means no new business (sales, deliveries, new product links), but settling or reversing existing business is always allowed. Supplier returns to an inactive supplier and stock adjustments on an inactive product were refused; both are now allowed. A sale to an inactive customer is still refused, now with the customer's name and the two ways forward (reactivate, or leave the customer empty). The full table is in `server/README.md` → Conventions.
+  - The review suggested a separate `docs/api.md`; the conventions went into `server/README.md` instead so the API reference stays in one place.
+- **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases are in `tests/consistency.test.js`.
+
+## 2026-12-29 — Review housekeeping: password cost, caching, dev advisories
+
+- **Files changed:** `server/src/utils/password.js`, `server/src/services/auth.service.js`, `server/src/config/env.js`, `server/src/server.js`, `server/src/app.js`, `server/package-lock.json`, `server/tests/password.test.js` (new), `server/README.md`, `docs/reviews/security-usability-review.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - **scrypt N = 2^17, r = 8, p = 1** (OWASP Password Storage Cheat Sheet minimum): about 0.3 s per login. Node's default 32 MB scrypt memory limit is too small for it, so `maxmem` is set from the parameters; without that every login would fail.
+  - The dummy hash for unknown usernames was fixed at N = 2^14. With the higher cost it would have answered 8× faster and revealed whether a username exists, so it now copies the configured hash's cost (measured 286 vs 287 ms).
+  - Older hashes keep working (the cost is read from the hash) and the server warns at startup. A hash that cannot be parsed, or asks for an unreasonable cost (N above 2^20), now stops the server with a clear message instead of every login failing as "wrong password".
+  - `Cache-Control: no-store` on every `/api/v1` response, set before the rate limiter so `401`, `404` and `429` carry it too.
+  - `npm audit fix` cleared the dev-only `cross-spawn` and `minimatch` advisories. Run without limits, it pulled `minimatch@11.0.30`, published the day before. I redid it with `--before=2026-12-22` so every new dependency is at least a week old (a minimum-release-age guard against compromised fresh releases). All changes are ESLint tooling; nothing shipped changed.
+- **How to test:** `cd server && npm test && npm run lint && npm audit`. If your `.env` hash was made before this change, the server logs a warning: run `npm run hash-password` and replace `SHOP_PASSWORD_HASH`.

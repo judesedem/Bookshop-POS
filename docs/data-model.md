@@ -27,7 +27,8 @@ Anyone who buys, including other book sellers.
 | Column | Notes |
 | --- | --- |
 | level_id / brand_id | PK |
-| name | "JHS 1" / "Vistaline" |
+| name | "JHS 1" / "Vistaline", unique |
+| active | false hides it |
 
 ### attribute, attribute_value
 Lists the shopkeeper picks from, so spelling is always the same.
@@ -36,7 +37,10 @@ Lists the shopkeeper picks from, so spelling is always the same.
 | attribute_id | PK of attribute. Examples: "type", "cover", "length" |
 | value_id | PK of attribute_value |
 | attribute_id | → attribute (on attribute_value) |
-| value | "Note 3", "thick", "30 cm" |
+| value | "Note 3", "thick", "30 cm", unique within its attribute |
+| active | false hides it (on both tables) |
+
+Attribute names are unique.
 
 ### product
 | Column | Notes |
@@ -54,7 +58,7 @@ Lists the shopkeeper picks from, so spelling is always the same.
 | low_stock_level | flag when quantity is at or below this |
 | active | false hides it from checkout |
 
-A new product starts with `quantity = 0` and `latest_cost = 0`.
+A new product starts with `quantity = 0` and `latest_cost = 0`. `type` and `supplier_id` never change after creation, because supplier debt for supplier returns is worked out through `product.supplier_id`.
 
 ### product_attribute
 | Column | Notes |
@@ -70,6 +74,7 @@ A product has at most one value per attribute.
 | delivery_id | PK |
 | supplier_id | → supplier |
 | delivered_at | date |
+| idempotency_key | unique UUID from `Idempotency-Key` header (prevents duplicates on retries) |
 
 | Column | Notes |
 | --- | --- |
@@ -94,7 +99,8 @@ A product has at most one value per attribute.
 | product_id | → product (PK part 2) |
 | quantity | |
 | unit_price | price per unit at the time of sale |
-| unit_cost | product's current latest_cost copied at the time of sale |
+| unit_cost | product's current latest_cost copied at the time of sale (never sent in sale or receipt responses) |
+| product_name | product's name copied at the time of sale, so receipts reprint what was sold |
 
 ### customer_payment
 | Column | Notes |
@@ -104,6 +110,7 @@ A product has at most one value per attribute.
 | amount | pesewas |
 | paid_at | date |
 | note | optional |
+| idempotency_key | unique UUID from `Idempotency-Key` header (prevents duplicates on retries) |
 
 ### sale_return (customer refund)
 | Column | Notes |
@@ -116,8 +123,22 @@ A product has at most one value per attribute.
 | cash_refunded | remaining portion of `refund_total` refunded in cash (pesewas) |
 | reason | |
 | returned_at | datetime |
+| kind | "return" (a customer return) or "void" (written by a sale void); older records without it are returns |
+| void_id | → sale_void, on void lines only |
+| idempotency_key | unique UUID from `Idempotency-Key` header (prevents duplicates on retries); null on void lines |
 
 Refund = quantity × the line's `unit_price`. Stock goes back; `latest_cost` is left unchanged.
+
+### sale_void (a whole sale undone because it was rung up by mistake)
+| Column | Notes |
+| --- | --- |
+| void_id | PK |
+| sale_id | → sale, at most one void per sale |
+| reason | default "Sale voided" |
+| voided_at | datetime |
+| idempotency_key | unique UUID from `Idempotency-Key` header |
+
+A void writes one `sale_return` with `kind = "void"` for every unit not already returned, in the same write. Reports show voids apart from returns.
 
 ### supplier_return
 | Column | Notes |
@@ -128,6 +149,7 @@ Refund = quantity × the line's `unit_price`. Stock goes back; `latest_cost` is 
 | unit_cost | credit per unit given by the supplier |
 | reason | |
 | returned_at | date |
+| idempotency_key | unique UUID from `Idempotency-Key` header (prevents duplicates on retries) |
 
 ### supplier_payment
 | Column | Notes |
@@ -137,6 +159,7 @@ Refund = quantity × the line's `unit_price`. Stock goes back; `latest_cost` is 
 | amount | pesewas |
 | paid_at | date |
 | note | optional |
+| idempotency_key | unique UUID from `Idempotency-Key` header (prevents duplicates on retries) |
 
 ### stock_adjustment (damage, loss, stocktake fixes)
 | Column | Notes |
@@ -147,6 +170,7 @@ Refund = quantity × the line's `unit_price`. Stock goes back; `latest_cost` is 
 | unit_cost | product's latest_cost at that time |
 | reason | "damaged", "lost", "stocktake" |
 | adjusted_at | date |
+| idempotency_key | unique UUID from `Idempotency-Key` header (prevents duplicates on retries) |
 
 ### counter
 | Column | Notes |
@@ -179,20 +203,21 @@ Refund = quantity × the line's `unit_price`. Stock goes back; `latest_cost` is 
 1. A sale can't take stock below 0.
 2. Total customer returns for a sale line can't exceed what was sold. Supplier returns and negative adjustments can't exceed stock on hand.
 3. Every product in a delivery must belong to that delivery's supplier.
-4. A book needs a level and no brand. Stationery needs a brand and no level. No two products may share the same name, level, brand, supplier and attribute values.
+4. A book needs a level and no brand. Stationery needs a brand and no level. No two products may share the same name, level, brand, supplier and attribute values (inactive products included; names compared ignoring case and spacing). Barcodes are unique, ignoring case.
 5. A supplier payment can't exceed the debt, and a customer payment can't exceed the balance (reject for now).
-6. A credit sale that takes a customer over their `credit_limit` shows a warning, and the shopkeeper can confirm.
+6. A credit sale that takes a customer over their `credit_limit` is refused until the shopkeeper confirms it (`confirm_credit_limit: true`). `POST /sales/preview` shows the warning before Pay.
 7. A sale, return, delivery or adjustment is one all-or-nothing write across every collection it touches. Write the file atomically (temp file, then rename).
 8. `bill_no` is issued by the server inside the same write as the sale, from the `counter` record. It is never reused.
-9. The front end disables the button after the first click. If a request fails or times out, it says so and asks the user to check the Sales list before trying again.
+9. Every sale, delivery, payment, return and adjustment request carries an `Idempotency-Key` UUID that the front end creates once per form submission and reuses on every retry of that submission. The server records each key once: a retry with the same key and the same details returns the original record (`200`), and the same key with different details is refused (`422`). The front end still disables the button after the first click, and retries a failed or timed-out request with the same key.
 10. All reads and writes go through one data-layer interface, so moving to SQLite or Postgres later is easy.
+11. An inactive record (`active = false`) is closed to new business (sales, deliveries, new links from products) but never blocks settling or reversing existing business (payments, customer and supplier returns, voids, stock adjustments). Inactive records with a balance still show in balances and debts.
 
 ## Open items
 
 - Credit to other book sellers and the profit share (terms to be defined)
-- Storage: JSON file or a database (check with the lecturer)
+- Storage: JSON file or a database (check with the lecturer). The JSON store shares unchanged records between versions and rewrites only changed collections, which measured 180 ms per sale and 37 ms for the sales list at 100,000 sales (55 MB file, `npm run bench`). What is left is writing the whole file on every change; SQLite behind the same repositories removes that.
 - Login for the shopkeeper
 - Payment method (cash or mobile money)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         
 - Expenses (profit is before expenses for now)
 - Book swaps and discounts
-- Request IDs to stop duplicate sales, and a write queue
+- A write queue (request IDs to stop duplicates are done: see Rule 9)

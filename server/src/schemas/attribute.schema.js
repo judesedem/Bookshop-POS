@@ -1,44 +1,54 @@
-// Purpose: Define Zod 4 validation schemas for attributes and their values.
+// Purpose: Define Zod 4 validation schemas for /api/v1/attributes and their values.
+// Attributes ("cover", "length") and values ("thick", "30 cm") are pick lists, so spelling stays the same.
 
 import { z } from 'zod';
+import {
+  createBooleanQuerySchema,
+  createTextSchema,
+  paginationQueryShape,
+  searchQuerySchema,
+} from './common.schema.js';
 
-const attributeIdSchema = z.uuid({ error: 'attribute_id must be a valid UUID' });
-const attributeValueIdSchema = z.uuid({ error: 'attribute_value_id must be a valid UUID' });
-
-export const attributeIdParamSchema = z.strictObject({
-  attribute_id: attributeIdSchema,
-});
-
-export const attributeValueParamsSchema = z.strictObject({
-  attribute_id: attributeIdSchema,
-  attribute_value_id: attributeValueIdSchema,
-});
-
-export const listAttributesQuerySchema = z.strictObject({
-  active: z
-    .enum(['true', 'false'], { error: 'active must be true or false' })
-    .transform((v) => v === 'true')
-    .optional(),
-});
+const attributeNameSchema = createTextSchema('name', 50);
+const attributeValueSchema = createTextSchema('value', 50);
 
 export const createAttributeSchema = z.strictObject({
-  name: z.string({ error: 'name is required' }).trim().min(1, { error: 'name cannot be empty' }),
+  name: attributeNameSchema,
 });
 
 export const updateAttributeSchema = z
   .strictObject({
-    name: z.string().trim().min(1, { error: 'name cannot be empty' }).optional(),
+    name: attributeNameSchema.optional(),
     active: z.boolean({ error: 'active must be a boolean' }).optional(),
   })
-  .refine((d) => Object.keys(d).length > 0, { error: 'At least one field must be provided' });
+  .refine((data) => Object.keys(data).length > 0, {
+    error: 'At least one field (name or active) must be provided',
+  });
 
 export const createAttributeValueSchema = z.strictObject({
-  value: z.string({ error: 'value is required' }).trim().min(1, { error: 'value cannot be empty' }),
+  value: attributeValueSchema,
 });
 
 export const updateAttributeValueSchema = z
   .strictObject({
-    value: z.string().trim().min(1, { error: 'value cannot be empty' }).optional(),
+    value: attributeValueSchema.optional(),
     active: z.boolean({ error: 'active must be a boolean' }).optional(),
   })
-  .refine((d) => Object.keys(d).length > 0, { error: 'At least one field must be provided' });
+  .refine((data) => Object.keys(data).length > 0, {
+    error: 'At least one field (value or active) must be provided',
+  });
+
+export const attributeIdParamSchema = z.strictObject({
+  id: z.uuid({ error: 'id must be a valid UUID' }),
+});
+
+export const attributeValueParamSchema = z.strictObject({
+  id: z.uuid({ error: 'id must be a valid UUID' }),
+  value_id: z.uuid({ error: 'value_id must be a valid UUID' }),
+});
+
+export const listAttributesQuerySchema = z.strictObject({
+  q: searchQuerySchema,
+  active: createBooleanQuerySchema('active'),
+  ...paginationQueryShape,
+});

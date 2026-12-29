@@ -3,8 +3,11 @@
 
 import { Router } from 'express';
 import { createCustomerBalanceController } from '../controllers/customerBalance.controller.js';
-import { validate } from '../middleware/validate.js';
-import { customerBalanceParamSchema } from '../schemas/customerBalance.schema.js';
+import { validate, validateRequest } from '../middleware/validate.js';
+import {
+  customerBalanceParamSchema,
+  listCustomerBalancesQuerySchema,
+} from '../schemas/customerBalance.schema.js';
 import { createCustomerBalanceService } from '../services/customerBalance.service.js';
 
 /**
@@ -20,7 +23,11 @@ export function createCustomerBalanceRouter(store) {
 
   // Why: Register the static /balances route BEFORE any /:customer_id route so Express
   // never mistakes the literal word "balances" for a customer_id parameter.
-  router.get('/balances', balanceController.listBalances);
+  router.get(
+    '/balances',
+    validateRequest({ query: listCustomerBalancesQuerySchema }),
+    balanceController.listBalances,
+  );
   router.get(
     '/:customer_id/balance',
     validate(customerBalanceParamSchema, 'params'),

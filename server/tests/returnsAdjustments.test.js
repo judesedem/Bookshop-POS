@@ -130,24 +130,38 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
     expect(cashRes.status).toBe(201);
     expect(cashRes.body.warnings).toBeUndefined();
 
-    // Credit sale leaving balance 1000 (> 0) -> 201 WITH CREDIT_LIMIT_EXCEEDED warning.
+    // Credit sale leaving balance 1000 (> 0): refused until confirmed, then 201 WITH the warning.
+    const creditBody = {
+      customer_id: zeroLimitCustomer.customer_id,
+      amount_paid: 3000,
+      lines: [{ product_id: product.product_id, quantity: 1 }],
+    };
+    const refused = await request(app)
+      .post('/api/v1/sales')
+      .set(authHeader)
+      .set('Idempotency-Key', generateId())
+      .send(creditBody);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.details[0]).toMatchObject({
+      code: 'CREDIT_LIMIT_EXCEEDED',
+      credit_limit: 0,
+      balance_owed: 1000,
+    });
+
     const creditRes = await request(app)
       .post('/api/v1/sales')
       .set(authHeader)
       .set('Idempotency-Key', generateId())
-      .send({
-        customer_id: zeroLimitCustomer.customer_id,
-        amount_paid: 3000,
-        lines: [{ product_id: product.product_id, quantity: 1 }],
-      });
+      .send({ ...creditBody, confirm_credit_limit: true });
     expect(creditRes.status).toBe(201);
     expect(creditRes.body.warnings).toEqual([
-      {
+      expect.objectContaining({
         code: 'CREDIT_LIMIT_EXCEEDED',
         message: expect.stringContaining('1000'),
         credit_limit: 0,
+        balance_before: 0,
         balance_owed: 1000,
-      },
+      }),
     ]);
 
     const zeroBal = await request(app)
@@ -208,17 +222,21 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
 
     // Change product selling_price afterwards; return MUST still use original 5000.
     await store.transaction((draft) => {
-      const target = draft.product.find((p) => p.product_id === product.product_id);
-      target.selling_price = 9000;
+      const index = draft.product.findIndex((p) => p.product_id === product.product_id);
+      draft.product[index] = { ...draft.product[index], selling_price: 9000 };
     });
 
     // Return 2 units -> refund_total = 10000: 7000 reduces debt to 0, 3000 is cash_refunded!
-    const returnRes = await request(app).post('/api/v1/sale-returns').set(authHeader).send({
-      sale_id: creditSale.body.data.sale_id,
-      product_id: product.product_id,
-      quantity: 2,
-      reason: 'Wrong class level',
-    });
+    const returnRes = await request(app)
+      .post('/api/v1/sale-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        sale_id: creditSale.body.data.sale_id,
+        product_id: product.product_id,
+        quantity: 2,
+        reason: 'Wrong class level',
+      });
     expect(returnRes.status).toBe(201);
     expect(returnRes.body.data).toMatchObject({
       sale_id: creditSale.body.data.sale_id,
@@ -253,12 +271,16 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
       });
     expect(paidSale.status).toBe(201);
 
-    const cashReturn = await request(app).post('/api/v1/sale-returns').set(authHeader).send({
-      sale_id: paidSale.body.data.sale_id,
-      product_id: product.product_id,
-      quantity: 1,
-      reason: 'Changed mind',
-    });
+    const cashReturn = await request(app)
+      .post('/api/v1/sale-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        sale_id: paidSale.body.data.sale_id,
+        product_id: product.product_id,
+        quantity: 1,
+        reason: 'Changed mind',
+      });
     expect(cashReturn.status).toBe(201);
     expect(cashReturn.body.data).toMatchObject({
       refund_total: 9000,
@@ -312,38 +334,54 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
     ];
 
     for (const payload of badPayloads) {
-      const res = await request(app).post('/api/v1/sale-returns').set(authHeader).send(payload);
+      const res = await request(app)
+        .post('/api/v1/sale-returns')
+        .set('Idempotency-Key', generateId())
+        .set(authHeader)
+        .send(payload);
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     }
 
     // Over-returnable fails cleanly (atomic rollback: stock stays 6, no return stored).
-    const tooMany = await request(app).post('/api/v1/sale-returns').set(authHeader).send({
-      sale_id: saleId,
-      product_id: prodA.product_id,
-      quantity: 5,
-      reason: 'Too many',
-    });
+    const tooMany = await request(app)
+      .post('/api/v1/sale-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        sale_id: saleId,
+        product_id: prodA.product_id,
+        quantity: 5,
+        reason: 'Too many',
+      });
     expect(tooMany.status).toBe(409);
     expect(tooMany.body.error.message).toContain('4');
     expect(store.read('product').find((p) => p.product_id === prodA.product_id).quantity).toBe(6);
     expect(store.read('sale_return')).toEqual([]);
 
     // Cumulative limit: 3 succeeds, then 2 fails with 409 (only 1 returnable left).
-    const partial1 = await request(app).post('/api/v1/sale-returns').set(authHeader).send({
-      sale_id: saleId,
-      product_id: prodA.product_id,
-      quantity: 3,
-      reason: 'First partial',
-    });
+    const partial1 = await request(app)
+      .post('/api/v1/sale-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        sale_id: saleId,
+        product_id: prodA.product_id,
+        quantity: 3,
+        reason: 'First partial',
+      });
     expect(partial1.status).toBe(201);
 
-    const partial2 = await request(app).post('/api/v1/sale-returns').set(authHeader).send({
-      sale_id: saleId,
-      product_id: prodA.product_id,
-      quantity: 2,
-      reason: 'Exceeds remaining 1',
-    });
+    const partial2 = await request(app)
+      .post('/api/v1/sale-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        sale_id: saleId,
+        product_id: prodA.product_id,
+        quantity: 2,
+        reason: 'Exceeds remaining 1',
+      });
     expect(partial2.status).toBe(409);
     expect(partial2.body.error.message).toContain('1');
 
@@ -356,18 +394,26 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
     expect(sale2.status).toBe(201);
 
     const [c1, c2] = await Promise.all([
-      request(app).post('/api/v1/sale-returns').set(authHeader).send({
-        sale_id: sale2.body.data.sale_id,
-        product_id: prodB.product_id,
-        quantity: 2,
-        reason: 'Concurrent 1',
-      }),
-      request(app).post('/api/v1/sale-returns').set(authHeader).send({
-        sale_id: sale2.body.data.sale_id,
-        product_id: prodB.product_id,
-        quantity: 2,
-        reason: 'Concurrent 2',
-      }),
+      request(app)
+        .post('/api/v1/sale-returns')
+        .set('Idempotency-Key', generateId())
+        .set(authHeader)
+        .send({
+          sale_id: sale2.body.data.sale_id,
+          product_id: prodB.product_id,
+          quantity: 2,
+          reason: 'Concurrent 1',
+        }),
+      request(app)
+        .post('/api/v1/sale-returns')
+        .set('Idempotency-Key', generateId())
+        .set(authHeader)
+        .send({
+          sale_id: sale2.body.data.sale_id,
+          product_id: prodB.product_id,
+          quantity: 2,
+          reason: 'Concurrent 2',
+        }),
     ]);
 
     expect([c1.status, c2.status].sort((a, b) => a - b)).toEqual([201, 409]);
@@ -390,19 +436,27 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
     });
     const missingUuid = '550e8400-e29b-41d4-a716-446655440000';
 
-    const plusRes = await request(app).post('/api/v1/stock-adjustments').set(authHeader).send({
-      product_id: product.product_id,
-      quantity: 5,
-      reason: 'stocktake',
-    });
+    const plusRes = await request(app)
+      .post('/api/v1/stock-adjustments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        product_id: product.product_id,
+        quantity: 5,
+        reason: 'stocktake',
+      });
     expect(plusRes.status).toBe(201);
     expect(plusRes.body.data.unit_cost).toBe(4200);
 
-    const minusRes = await request(app).post('/api/v1/stock-adjustments').set(authHeader).send({
-      product_id: product.product_id,
-      quantity: -3,
-      reason: 'damaged',
-    });
+    const minusRes = await request(app)
+      .post('/api/v1/stock-adjustments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        product_id: product.product_id,
+        quantity: -3,
+        reason: 'damaged',
+      });
     expect(minusRes.status).toBe(201);
 
     const afterAdj = store.read('product').find((p) => p.product_id === product.product_id);
@@ -410,11 +464,15 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
     expect(afterAdj.latest_cost).toBe(4200);
 
     // Negative adjustment exceeding stock (12) -> 409 with current stock in message, nothing changed.
-    const tooNegative = await request(app).post('/api/v1/stock-adjustments').set(authHeader).send({
-      product_id: product.product_id,
-      quantity: -15,
-      reason: 'lost',
-    });
+    const tooNegative = await request(app)
+      .post('/api/v1/stock-adjustments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        product_id: product.product_id,
+        quantity: -15,
+        reason: 'lost',
+      });
     expect(tooNegative.status).toBe(409);
     expect(tooNegative.body.error.message).toContain('12');
     expect(store.read('product').find((p) => p.product_id === product.product_id).quantity).toBe(
@@ -427,31 +485,47 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
       { product_id: product.product_id, quantity: -1 },
       { product_id: product.product_id, quantity: -1, reason: 'not-in-enum' },
       { product_id: missingUuid, quantity: 1, reason: 'stocktake' },
-      { product_id: inactiveProduct.product_id, quantity: 1, reason: 'stocktake' },
       { product_id: product.product_id, quantity: 1, reason: 'stocktake', unit_cost: 100 },
     ];
 
     for (const payload of badPayloads) {
       const res = await request(app)
         .post('/api/v1/stock-adjustments')
+        .set('Idempotency-Key', generateId())
         .set(authHeader)
         .send(payload);
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     }
 
+    // Why: Correcting the stock of an inactive product is allowed; it is not new business (F10).
+    const inactiveRes = await request(app)
+      .post('/api/v1/stock-adjustments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({ product_id: inactiveProduct.product_id, quantity: 1, reason: 'stocktake' });
+    expect(inactiveRes.status).toBe(201);
+
     // Two concurrent negative adjustments of -8 against stock 12 -> one 201 and one 409, final stock 4.
     const [a1, a2] = await Promise.all([
-      request(app).post('/api/v1/stock-adjustments').set(authHeader).send({
-        product_id: product.product_id,
-        quantity: -8,
-        reason: 'lost',
-      }),
-      request(app).post('/api/v1/stock-adjustments').set(authHeader).send({
-        product_id: product.product_id,
-        quantity: -8,
-        reason: 'damaged',
-      }),
+      request(app)
+        .post('/api/v1/stock-adjustments')
+        .set('Idempotency-Key', generateId())
+        .set(authHeader)
+        .send({
+          product_id: product.product_id,
+          quantity: -8,
+          reason: 'lost',
+        }),
+      request(app)
+        .post('/api/v1/stock-adjustments')
+        .set('Idempotency-Key', generateId())
+        .set(authHeader)
+        .send({
+          product_id: product.product_id,
+          quantity: -8,
+          reason: 'damaged',
+        }),
     ]);
 
     expect([a1.status, a2.status].sort((a, b) => a - b)).toEqual([201, 409]);
@@ -481,22 +555,30 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
       .send({ lines: [{ product_id: prodB.product_id, quantity: 5 }] });
     expect(saleB.status).toBe(201);
 
-    const r1 = await request(app).post('/api/v1/sale-returns').set(authHeader).send({
-      sale_id: saleA.body.data.sale_id,
-      product_id: prodA.product_id,
-      quantity: 1,
-      reason: 'Damaged',
-      returned_at: '2026-11-02T10:00:00Z',
-    });
+    const r1 = await request(app)
+      .post('/api/v1/sale-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        sale_id: saleA.body.data.sale_id,
+        product_id: prodA.product_id,
+        quantity: 1,
+        reason: 'Damaged',
+        returned_at: '2026-11-02T10:00:00Z',
+      });
     expect(r1.status).toBe(201);
 
-    const r2 = await request(app).post('/api/v1/sale-returns').set(authHeader).send({
-      sale_id: saleB.body.data.sale_id,
-      product_id: prodB.product_id,
-      quantity: 1,
-      reason: 'Wrong item',
-      returned_at: '2026-11-12T10:00:00Z',
-    });
+    const r2 = await request(app)
+      .post('/api/v1/sale-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        sale_id: saleB.body.data.sale_id,
+        product_id: prodB.product_id,
+        quantity: 1,
+        reason: 'Wrong item',
+        returned_at: '2026-11-12T10:00:00Z',
+      });
     expect(r2.status).toBe(201);
 
     const retByCust = await request(app)
@@ -526,20 +608,28 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
     expect(retMissing.status).toBe(404);
 
     // Stock adjustments list + get by ID + 404.
-    const adj1 = await request(app).post('/api/v1/stock-adjustments').set(authHeader).send({
-      product_id: prodA.product_id,
-      quantity: -1,
-      reason: 'damaged',
-      adjusted_at: '2026-11-03T10:00:00Z',
-    });
+    const adj1 = await request(app)
+      .post('/api/v1/stock-adjustments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        product_id: prodA.product_id,
+        quantity: -1,
+        reason: 'damaged',
+        adjusted_at: '2026-11-03T10:00:00Z',
+      });
     expect(adj1.status).toBe(201);
 
-    const adj2 = await request(app).post('/api/v1/stock-adjustments').set(authHeader).send({
-      product_id: prodB.product_id,
-      quantity: 2,
-      reason: 'stocktake',
-      adjusted_at: '2026-11-15T10:00:00Z',
-    });
+    const adj2 = await request(app)
+      .post('/api/v1/stock-adjustments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        product_id: prodB.product_id,
+        quantity: 2,
+        reason: 'stocktake',
+        adjusted_at: '2026-11-15T10:00:00Z',
+      });
     expect(adj2.status).toBe(201);
 
     const adjByProd = await request(app)
@@ -568,10 +658,10 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
   it('returns 401 UNAUTHORIZED on every sale-return and stock-adjustment endpoint without a token', async () => {
     const id = '550e8400-e29b-41d4-a716-446655440000';
     const responses = await Promise.all([
-      request(app).post('/api/v1/sale-returns').send({}),
+      request(app).post('/api/v1/sale-returns').set('Idempotency-Key', generateId()).send({}),
       request(app).get('/api/v1/sale-returns'),
       request(app).get(`/api/v1/sale-returns/${id}`),
-      request(app).post('/api/v1/stock-adjustments').send({}),
+      request(app).post('/api/v1/stock-adjustments').set('Idempotency-Key', generateId()).send({}),
       request(app).get('/api/v1/stock-adjustments'),
       request(app).get(`/api/v1/stock-adjustments/${id}`),
     ]);

@@ -117,6 +117,13 @@ export function createApp({
 
   // Why: Applying the general rate limiter to /api/v1 protects every endpoint from floods,
   // while POST /api/v1/auth/login also applies its stricter login rate limiter.
+  // Why: API responses hold tokens, customer debts and sales. no-store stops browsers, phones
+  // and any proxy in between from keeping a copy (OWASP REST Security). Set first, so 401, 404
+  // and 429 replies carry it too.
+  app.use('/api/v1', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   app.use('/api/v1', generalApiLimiter, createApiRouter({ store, config, loginRateLimit }));
 
   // Why: notFound must be mounted after all real routes so it only catches unmatched paths,

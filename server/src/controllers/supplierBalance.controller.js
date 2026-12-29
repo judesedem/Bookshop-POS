@@ -14,13 +14,12 @@ export function createSupplierBalanceController(balanceService) {
   /**
    * Handle GET /api/v1/suppliers/balances.
    *
-   * @param {import('express').Request} _req - Incoming HTTP request (unused).
+   * @param {import('express').Request} req - Incoming HTTP request with validated query.
    * @param {import('express').Response} res - Outgoing HTTP response.
    * @returns {import('express').Response} 200 response with active non-zero supplier balances.
    */
-  function listBalances(_req, res) {
-    const balances = balanceService.listSupplierBalances();
-    return res.status(200).json({ data: balances });
+  function listBalances(req, res) {
+    return res.status(200).json(balanceService.listSupplierBalances(req.validated.query));
   }
 
   /**

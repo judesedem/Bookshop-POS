@@ -1,34 +1,35 @@
-// Purpose: Define Zod 4 validation schemas for /api/v1/levels endpoints.
-// Mirrors brand.schema.js so request validation stays strict and consistent.
+// Purpose: Define Zod 4 validation schemas for all /api/v1/levels requests (class levels such as "JHS 1").
+// Mirrors the brands template so levels and brands behave the same for the front end.
 
 import { z } from 'zod';
+import {
+  createBooleanQuerySchema,
+  createTextSchema,
+  paginationQueryShape,
+  searchQuerySchema,
+} from './common.schema.js';
 
-const levelIdSchema = z.uuid({ error: 'level_id must be a valid UUID' });
-
-export const levelIdParamSchema = z.strictObject({
-  level_id: levelIdSchema,
-});
-
-export const listLevelsQuerySchema = z.strictObject({
-  active: z
-    .enum(['true', 'false'], { error: 'active must be true or false' })
-    .transform((v) => v === 'true')
-    .optional(),
-});
+const levelNameSchema = createTextSchema('name', 50);
 
 export const createLevelSchema = z.strictObject({
-  name: z.string({ error: 'name is required' }).trim().min(1, { error: 'name cannot be empty' }),
+  name: levelNameSchema,
 });
 
 export const updateLevelSchema = z
   .strictObject({
-    name: z
-      .string({ error: 'name must be a string' })
-      .trim()
-      .min(1, { error: 'name cannot be empty' })
-      .optional(),
+    name: levelNameSchema.optional(),
     active: z.boolean({ error: 'active must be a boolean' }).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
-    error: 'At least one field must be provided',
+    error: 'At least one field (name or active) must be provided',
   });
+
+export const levelIdParamSchema = z.strictObject({
+  id: z.uuid({ error: 'id must be a valid UUID' }),
+});
+
+export const listLevelsQuerySchema = z.strictObject({
+  q: searchQuerySchema,
+  active: createBooleanQuerySchema('active'),
+  ...paginationQueryShape,
+});

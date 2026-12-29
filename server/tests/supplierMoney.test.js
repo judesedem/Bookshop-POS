@@ -73,9 +73,10 @@ async function seedProduct(store, options) {
  */
 async function deactivateSupplier(store, supplierId) {
   await store.transaction((draft) => {
-    const target = draft.supplier.find((supplier) => supplier.supplier_id === supplierId);
-    if (target) {
-      target.active = false;
+    // Why: Stored records are frozen, so a change replaces the record instead of editing it.
+    const index = draft.supplier.findIndex((supplier) => supplier.supplier_id === supplierId);
+    if (index !== -1) {
+      draft.supplier[index] = { ...draft.supplier[index], active: false };
     }
   });
 }
@@ -101,6 +102,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     // Delivery: 10 units * 2000 pesewas = 20000 pesewas owed.
     const deliveryRes = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -121,11 +123,15 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     });
 
     // Payment: 12000 pesewas -> balance drops to 8000.
-    const paymentRes = await request(app).post('/api/v1/supplier-payments').set(authHeader).send({
-      supplier_id: supplier.supplier_id,
-      amount: 12000,
-      note: 'First installment',
-    });
+    const paymentRes = await request(app)
+      .post('/api/v1/supplier-payments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        supplier_id: supplier.supplier_id,
+        amount: 12000,
+        note: 'First installment',
+      });
     expect(paymentRes.status).toBe(201);
     expect(paymentRes.body.data.note).toBe('First installment');
 
@@ -141,12 +147,16 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     });
 
     // Return: 5 units * 2000 = 10000 pesewas -> balance becomes -2000 (supplier owes us credit).
-    const returnRes = await request(app).post('/api/v1/supplier-returns').set(authHeader).send({
-      product_id: product.product_id,
-      quantity: 5,
-      unit_cost: 2000,
-      reason: 'Damaged covers',
-    });
+    const returnRes = await request(app)
+      .post('/api/v1/supplier-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        product_id: product.product_id,
+        quantity: 5,
+        unit_cost: 2000,
+        reason: 'Damaged covers',
+      });
     expect(returnRes.status).toBe(201);
     expect(returnRes.body.data.total).toBe(10000);
     expect(returnRes.body.data.supplier_id).toBe(supplier.supplier_id);
@@ -171,6 +181,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     // Delivery creates 10000 pesewas of debt.
     const deliveryRes = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: activeSupplier.supplier_id,
@@ -189,6 +200,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     for (const payload of badPayloads) {
       const res = await request(app)
         .post('/api/v1/supplier-payments')
+        .set('Idempotency-Key', generateId())
         .set(authHeader)
         .send(payload);
       expect(res.status).toBe(400);
@@ -198,6 +210,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     // Single payment above balance -> 409 and message includes current balance (10000).
     const tooLarge = await request(app)
       .post('/api/v1/supplier-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ supplier_id: activeSupplier.supplier_id, amount: 15000 });
     expect(tooLarge.status).toBe(409);
@@ -207,12 +220,14 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     // Two payments that together exceed 10000: first succeeds (6000), second fails (5000 > 4000).
     const firstPay = await request(app)
       .post('/api/v1/supplier-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ supplier_id: activeSupplier.supplier_id, amount: 6000 });
     expect(firstPay.status).toBe(201);
 
     const secondPay = await request(app)
       .post('/api/v1/supplier-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ supplier_id: activeSupplier.supplier_id, amount: 5000 });
     expect(secondPay.status).toBe(409);
@@ -226,6 +241,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const deliveryRes = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -236,10 +252,12 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     const [firstRes, secondRes] = await Promise.all([
       request(app)
         .post('/api/v1/supplier-payments')
+        .set('Idempotency-Key', generateId())
         .set(authHeader)
         .send({ supplier_id: supplier.supplier_id, amount: 6000 }),
       request(app)
         .post('/api/v1/supplier-payments')
+        .set('Idempotency-Key', generateId())
         .set(authHeader)
         .send({ supplier_id: supplier.supplier_id, amount: 6000 }),
     ]);
@@ -261,6 +279,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const deliveryRes = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -276,6 +295,8 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     expect(balancesRes.body.data).toEqual([
       {
         supplier_id: supplier.supplier_id,
+        name: supplier.name,
+        phone: supplier.phone ?? null,
         active: false,
         total_delivered: 10000,
         total_paid: 0,
@@ -287,6 +308,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     // Paying an inactive supplier within its balance succeeds.
     const payRes = await request(app)
       .post('/api/v1/supplier-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ supplier_id: supplier.supplier_id, amount: 4000 });
     expect(payRes.status).toBe(201);
@@ -294,6 +316,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     // Paying above the remaining 6000 balance still returns 409 CONFLICT.
     const overpayRes = await request(app)
       .post('/api/v1/supplier-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ supplier_id: supplier.supplier_id, amount: 7000 });
     expect(overpayRes.status).toBe(409);
@@ -302,6 +325,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     // A new delivery to the inactive supplier still fails with 400.
     const blockedDelivery = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -327,12 +351,16 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     const missingUuid = '550e8400-e29b-41d4-a716-446655440000';
 
     // Valid return with a different credit unit_cost (3000) must NOT change latest_cost (3500).
-    const okRes = await request(app).post('/api/v1/supplier-returns').set(authHeader).send({
-      product_id: product.product_id,
-      quantity: 3,
-      unit_cost: 3000,
-      reason: 'Misprinted pages',
-    });
+    const okRes = await request(app)
+      .post('/api/v1/supplier-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        product_id: product.product_id,
+        quantity: 3,
+        unit_cost: 3000,
+        reason: 'Misprinted pages',
+      });
     expect(okRes.status).toBe(201);
     expect(okRes.body.data.total).toBe(9000);
 
@@ -343,6 +371,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     // Over-stock return (quantity 6 > remaining stock 5) -> 409 and stock/records stay unchanged.
     const overStock = await request(app)
       .post('/api/v1/supplier-returns')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ product_id: product.product_id, quantity: 6, unit_cost: 3000 });
     expect(overStock.status).toBe(409);
@@ -354,7 +383,6 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const badPayloads = [
       { product_id: missingUuid, quantity: 1, unit_cost: 1000 },
-      { product_id: inactiveSupplierProduct.product_id, quantity: 1, unit_cost: 1000 },
       { product_id: product.product_id, quantity: 0, unit_cost: 1000 },
       { product_id: product.product_id, quantity: -1, unit_cost: 1000 },
       { product_id: product.product_id, quantity: 1.5, unit_cost: 1000 },
@@ -364,10 +392,22 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     ];
 
     for (const payload of badPayloads) {
-      const res = await request(app).post('/api/v1/supplier-returns').set(authHeader).send(payload);
+      const res = await request(app)
+        .post('/api/v1/supplier-returns')
+        .set('Idempotency-Key', generateId())
+        .set(authHeader)
+        .send(payload);
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     }
+
+    // Why: Returning stock to an inactive supplier reverses existing business, so it is allowed (F10).
+    const inactiveReturn = await request(app)
+      .post('/api/v1/supplier-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({ product_id: inactiveSupplierProduct.product_id, quantity: 1, unit_cost: 1000 });
+    expect(inactiveReturn.status).toBe(201);
   });
 
   it('lists non-zero supplier balances (active and inactive) sorted descending and returns 404 for unknown supplier', async () => {
@@ -381,6 +421,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const dLow = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supLow.supplier_id,
@@ -390,6 +431,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const dHigh = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supHigh.supplier_id,
@@ -399,6 +441,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const dZero = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supZero.supplier_id,
@@ -408,6 +451,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const payZero = await request(app)
       .post('/api/v1/supplier-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ supplier_id: supZero.supplier_id, amount: 3000 });
     expect(payZero.status).toBe(201);
@@ -418,6 +462,8 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     expect(balancesRes.body.data).toEqual([
       {
         supplier_id: supHigh.supplier_id,
+        name: supHigh.name,
+        phone: supHigh.phone ?? null,
         active: true,
         total_delivered: 10000,
         total_paid: 0,
@@ -426,6 +472,8 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
       },
       {
         supplier_id: supLow.supplier_id,
+        name: supLow.name,
+        phone: supLow.phone ?? null,
         active: true,
         total_delivered: 2000,
         total_paid: 0,
@@ -449,6 +497,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const dA = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supA.supplier_id,
@@ -458,6 +507,7 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const dB = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supB.supplier_id,
@@ -467,12 +517,14 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const pay1 = await request(app)
       .post('/api/v1/supplier-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ supplier_id: supA.supplier_id, amount: 1000, paid_at: '2026-11-02T10:00:00Z' });
     expect(pay1.status).toBe(201);
 
     const pay2 = await request(app)
       .post('/api/v1/supplier-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ supplier_id: supB.supplier_id, amount: 2000, paid_at: '2026-11-12T10:00:00Z' });
     expect(pay2.status).toBe(201);
@@ -506,20 +558,28 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     expect(missingPay.status).toBe(404);
 
     // Supplier returns filtering, limit cap, and get by ID.
-    const ret1 = await request(app).post('/api/v1/supplier-returns').set(authHeader).send({
-      product_id: prodA.product_id,
-      quantity: 2,
-      unit_cost: 2000,
-      returned_at: '2026-11-03T10:00:00Z',
-    });
+    const ret1 = await request(app)
+      .post('/api/v1/supplier-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        product_id: prodA.product_id,
+        quantity: 2,
+        unit_cost: 2000,
+        returned_at: '2026-11-03T10:00:00Z',
+      });
     expect(ret1.status).toBe(201);
 
-    const ret2 = await request(app).post('/api/v1/supplier-returns').set(authHeader).send({
-      product_id: prodB.product_id,
-      quantity: 1,
-      unit_cost: 2000,
-      returned_at: '2026-11-15T10:00:00Z',
-    });
+    const ret2 = await request(app)
+      .post('/api/v1/supplier-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        product_id: prodB.product_id,
+        quantity: 1,
+        unit_cost: 2000,
+        returned_at: '2026-11-15T10:00:00Z',
+      });
     expect(ret2.status).toBe(201);
 
     const retBySup = await request(app)
@@ -554,10 +614,10 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
   it('returns 401 UNAUTHORIZED on every new endpoint when called without a token', async () => {
     const id = '550e8400-e29b-41d4-a716-446655440000';
     const checks = [
-      request(app).post('/api/v1/supplier-payments').send({}),
+      request(app).post('/api/v1/supplier-payments').set('Idempotency-Key', generateId()).send({}),
       request(app).get('/api/v1/supplier-payments'),
       request(app).get(`/api/v1/supplier-payments/${id}`),
-      request(app).post('/api/v1/supplier-returns').send({}),
+      request(app).post('/api/v1/supplier-returns').set('Idempotency-Key', generateId()).send({}),
       request(app).get('/api/v1/supplier-returns'),
       request(app).get(`/api/v1/supplier-returns/${id}`),
       request(app).get('/api/v1/suppliers/balances'),

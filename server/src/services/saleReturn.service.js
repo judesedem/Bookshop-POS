@@ -2,24 +2,28 @@
 // Runs cumulative return checks, restocking, and credit/cash refund split inside ONE store.transaction().
 
 import { AppError } from '../errors/AppError.js';
+import { assertReference, fieldConflict, fieldError } from '../errors/fieldErrors.js';
 import { createSaleReturnRepository } from '../repositories/saleReturn.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
 import { paginate } from '../utils/pagination.js';
 import { computeCustomerBalanceFromData } from './customerBalance.service.js';
+import { assertSameIdempotentRequest, isSameOptionalDate } from './idempotency.js';
 
 /**
  * Create the sale return service bound to a store instance.
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
- *   createSaleReturn: (input: {
+ *   createSaleReturn: (
+ *     idempotencyKey: string,
+ *     input: {
  *     sale_id: string,
  *     product_id: string,
  *     quantity: number,
  *     reason: string,
  *     returned_at?: string,
- *   }) => Promise<Record<string, unknown>>,
+ *   }) => Promise<{ record: Record<string, unknown>, replayed: boolean }>,
  *   listSaleReturns: (filters?: {
  *     sale_id?: string,
  *     customer_id?: string,
@@ -41,6 +45,7 @@ export function createSaleReturnService(store) {
   /**
    * Record a customer return atomically, restocking the product and splitting refund into credit vs cash.
    *
+   * @param {string} idempotencyKey - Validated UUID from the Idempotency-Key header.
    * @param {{
    *   sale_id: string,
    *   product_id: string,
@@ -48,25 +53,42 @@ export function createSaleReturnService(store) {
    *   reason: string,
    *   returned_at?: string,
    * }} input - Validated customer return payload.
-   * @returns {Promise<Record<string, unknown>>} Saved sale return record.
+   * @returns {Promise<{ record: Record<string, unknown>, replayed: boolean }>} Saved record, or the
+   *   original record when a matching Idempotency-Key is replayed.
    */
-  async function createSaleReturn({ sale_id, product_id, quantity, reason, returned_at }) {
+  async function createSaleReturn(
+    idempotencyKey,
+    { sale_id, product_id, quantity, reason, returned_at },
+  ) {
     const returnId = generateId();
     const returnedAt = normalizeToUtcIso(returned_at);
 
     // Why: Checking already-returned quantities, computing the credit/cash split, restocking,
     // and saving the return inside ONE transaction prevents concurrent over-returns.
     return store.transaction((draft) => {
-      const sale = returnRepository.getSaleInDraft(draft, sale_id);
-      if (!sale) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Sale "${sale_id}" does not exist.`);
+      // Why: Check the Idempotency-Key first so a retried return replays the original instead of
+      // restocking twice and paying the cash refund twice.
+      const existing = returnRepository.findByIdempotencyKeyInDraft(draft, idempotencyKey);
+      if (existing) {
+        assertSameIdempotentRequest(
+          idempotencyKey,
+          existing.sale_id === sale_id &&
+            existing.product_id === product_id &&
+            existing.quantity === quantity &&
+            existing.reason === reason &&
+            isSameOptionalDate(returned_at, existing.returned_at),
+        );
+        return { record: existing, replayed: true };
       }
+
+      const sale = returnRepository.getSaleInDraft(draft, sale_id);
+      assertReference(sale, 'sale_id', 'Sale', sale_id, { requireActive: false });
 
       const saleItem = returnRepository.getSaleItemInDraft(draft, sale_id, product_id);
       if (!saleItem) {
-        throw new AppError(
-          400,
-          'VALIDATION_ERROR',
+        throw fieldError(
+          'product_id',
+          'NOT_ON_SALE',
           `Product "${product_id}" was not sold on sale "${sale_id}".`,
         );
       }
@@ -80,10 +102,11 @@ export function createSaleReturnService(store) {
       const returnable = saleItem.quantity - alreadyReturned;
 
       if (quantity > returnable) {
-        throw new AppError(
-          409,
-          'CONFLICT',
+        throw fieldConflict(
+          'quantity',
+          'EXCEEDS_RETURNABLE',
           `Return quantity (${quantity}) exceeds returnable quantity (${returnable}) for this sale line.`,
+          { returnable, sold: saleItem.quantity, already_returned: alreadyReturned },
         );
       }
 
@@ -121,9 +144,12 @@ export function createSaleReturnService(store) {
         cash_refunded: cashRefunded,
         reason,
         returned_at: returnedAt,
+        // Why: kind tells a customer return apart from a line written by POST /sales/:id/void.
+        kind: 'return',
+        idempotency_key: idempotencyKey,
       };
 
-      return returnRepository.insert(draft, record);
+      return { record: returnRepository.insert(draft, record), replayed: false };
     });
   }
 
@@ -155,8 +181,13 @@ export function createSaleReturnService(store) {
 
     const filtered = returnRepository
       .list()
-      .map((record, index) => ({ record, index }))
-      .filter(({ record }) => {
+      // Why: Parse each date once here, not twice per comparison inside the sort.
+      .map((record, index) => ({
+        record,
+        index,
+        time: toUtcTimestamp(record.returned_at, 'start'),
+      }))
+      .filter(({ record, time }) => {
         if (sale_id && record.sale_id !== sale_id) {
           return false;
         }
@@ -166,19 +197,16 @@ export function createSaleReturnService(store) {
         if (customer_id && saleCustomerMap.get(record.sale_id) !== customer_id) {
           return false;
         }
-        const returnedTime = toUtcTimestamp(record.returned_at, 'start');
-        if (fromTime !== null && returnedTime < fromTime) {
+        if (fromTime !== null && time < fromTime) {
           return false;
         }
-        if (toTime !== null && returnedTime > toTime) {
+        if (toTime !== null && time > toTime) {
           return false;
         }
         return true;
       })
       .sort((a, b) => {
-        const diff =
-          toUtcTimestamp(b.record.returned_at, 'start') -
-          toUtcTimestamp(a.record.returned_at, 'start');
+        const diff = b.time - a.time;
         return diff !== 0 ? diff : b.index - a.index;
       })
       .map(({ record }) => record);

@@ -1,11 +1,12 @@
-// Purpose: Express router for /api/v1/attributes and its values sub-routes (no DELETE).
+// Purpose: Define Express routes for /api/v1/attributes and /api/v1/attributes/:id/values.
+// No DELETE routes: records are never deleted, so PATCH { "active": false } hides one instead.
 
 import { Router } from 'express';
 import { createAttributeController } from '../controllers/attribute.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
 import {
   attributeIdParamSchema,
-  attributeValueParamsSchema,
+  attributeValueParamSchema,
   createAttributeSchema,
   createAttributeValueSchema,
   listAttributesQuerySchema,
@@ -15,37 +16,31 @@ import {
 import { createAttributeService } from '../services/attribute.service.js';
 
 /**
- * Create the attributes router bound to a store instance.
- * @param {import('../store/index.js').store} store - JSON store instance.
- * @returns {import('express').Router} Configured router.
+ * Create the /attributes router.
+ *
+ * @param {import('../store/index.js').store} store - Data store instance.
+ * @returns {import('express').Router} Express router.
  */
 export function createAttributeRouter(store) {
   const router = Router();
-  const service = createAttributeService(store);
-  const controller = createAttributeController(service);
+  const controller = createAttributeController(createAttributeService(store));
 
-  router.get('/', validate({ query: listAttributesQuerySchema }), controller.list);
-  router.get('/:attribute_id', validate({ params: attributeIdParamSchema }), controller.getById);
-  router.post('/', validate({ body: createAttributeSchema }), controller.create);
+  router.post('/', validate(createAttributeSchema, 'body'), controller.create);
+  router.get('/', validate(listAttributesQuerySchema, 'query'), controller.list);
+  router.get('/:id', validate(attributeIdParamSchema, 'params'), controller.getById);
   router.patch(
-    '/:attribute_id',
-    validate({ params: attributeIdParamSchema, body: updateAttributeSchema }),
+    '/:id',
+    validateRequest({ params: attributeIdParamSchema, body: updateAttributeSchema }),
     controller.update,
   );
-
-  router.get(
-    '/:attribute_id/values',
-    validate({ params: attributeIdParamSchema, query: listAttributesQuerySchema }),
-    controller.listValues,
-  );
   router.post(
-    '/:attribute_id/values',
-    validate({ params: attributeIdParamSchema, body: createAttributeValueSchema }),
+    '/:id/values',
+    validateRequest({ params: attributeIdParamSchema, body: createAttributeValueSchema }),
     controller.createValue,
   );
   router.patch(
-    '/:attribute_id/values/:attribute_value_id',
-    validate({ params: attributeValueParamsSchema, body: updateAttributeValueSchema }),
+    '/:id/values/:value_id',
+    validateRequest({ params: attributeValueParamSchema, body: updateAttributeValueSchema }),
     controller.updateValue,
   );
 

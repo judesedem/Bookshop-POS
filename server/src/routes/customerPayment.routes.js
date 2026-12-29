@@ -3,7 +3,8 @@
 
 import { Router } from 'express';
 import { createCustomerPaymentController } from '../controllers/customerPayment.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, validateRequest } from '../middleware/validate.js';
+import { idempotencyHeaderSchema } from '../schemas/idempotency.schema.js';
 import {
   createCustomerPaymentSchema,
   customerPaymentIdParamSchema,
@@ -22,7 +23,13 @@ export function createCustomerPaymentRouter(store) {
   const paymentService = createCustomerPaymentService(store);
   const paymentController = createCustomerPaymentController(paymentService);
 
-  router.post('/', validate(createCustomerPaymentSchema, 'body'), paymentController.create);
+  // Why: Idempotency-Key is required so a double tap or a retry on a flaky connection can never
+  // record the same money or stock movement twice.
+  router.post(
+    '/',
+    validateRequest({ headers: idempotencyHeaderSchema, body: createCustomerPaymentSchema }),
+    paymentController.create,
+  );
   router.get('/', validate(listCustomerPaymentsQuerySchema, 'query'), paymentController.list);
   router.get(
     '/:payment_id',

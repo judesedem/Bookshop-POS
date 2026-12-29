@@ -61,6 +61,7 @@ describe('Future-dated record validation across all 7 write endpoints', () => {
 
     const deliveryRes = await request(ctx.app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(ctx.authHeader)
       .send({
         supplier_id: supplierId,
@@ -155,7 +156,10 @@ describe('Future-dated record validation across all 7 write endpoints', () => {
     ];
 
     for (const testCase of cases) {
-      const req = request(ctx.app).post(testCase.path).set(ctx.authHeader);
+      const req = request(ctx.app)
+        .post(testCase.path)
+        .set(ctx.authHeader)
+        .set('Idempotency-Key', generateId());
       if (testCase.headers) {
         req.set(testCase.headers);
       }
@@ -171,6 +175,7 @@ describe('Future-dated record validation across all 7 write endpoints', () => {
 
     const skewRes = await request(ctx.app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(ctx.authHeader)
       .send({
         supplier_id: supplierId,
@@ -181,6 +186,7 @@ describe('Future-dated record validation across all 7 write endpoints', () => {
 
     const pastRes = await request(ctx.app)
       .post('/api/v1/stock-adjustments')
+      .set('Idempotency-Key', generateId())
       .set(ctx.authHeader)
       .send({
         product_id: productId,

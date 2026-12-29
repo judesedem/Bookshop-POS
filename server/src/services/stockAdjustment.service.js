@@ -2,22 +2,26 @@
 // Runs product checks, non-negative stock guard, stock update, and insert inside ONE store.transaction().
 
 import { AppError } from '../errors/AppError.js';
+import { assertReference, fieldConflict } from '../errors/fieldErrors.js';
 import { createStockAdjustmentRepository } from '../repositories/stockAdjustment.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
 import { paginate } from '../utils/pagination.js';
+import { assertSameIdempotentRequest, isSameOptionalDate } from './idempotency.js';
 
 /**
  * Create the stock adjustment service bound to a store instance.
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
- *   createStockAdjustment: (input: {
+ *   createStockAdjustment: (
+ *     idempotencyKey: string,
+ *     input: {
  *     product_id: string,
  *     quantity: number,
  *     reason: 'damaged' | 'lost' | 'stocktake',
  *     adjusted_at?: string,
- *   }) => Promise<Record<string, unknown>>,
+ *   }) => Promise<{ record: Record<string, unknown>, replayed: boolean }>,
  *   listStockAdjustments: (filters?: {
  *     product_id?: string,
  *     from?: string,
@@ -37,34 +41,51 @@ export function createStockAdjustmentService(store) {
   /**
    * Record a stock adjustment atomically, ensuring stock never drops below 0 and latest_cost stays unchanged.
    *
+   * @param {string} idempotencyKey - Validated UUID from the Idempotency-Key header.
    * @param {{
    *   product_id: string,
    *   quantity: number,
    *   reason: 'damaged' | 'lost' | 'stocktake',
    *   adjusted_at?: string,
    * }} input - Validated adjustment payload.
-   * @returns {Promise<Record<string, unknown>>} Saved stock adjustment record.
+   * @returns {Promise<{ record: Record<string, unknown>, replayed: boolean }>} Saved record, or the
+   *   original record when a matching Idempotency-Key is replayed.
    */
-  async function createStockAdjustment({ product_id, quantity, reason, adjusted_at }) {
+  async function createStockAdjustment(
+    idempotencyKey,
+    { product_id, quantity, reason, adjusted_at },
+  ) {
     const adjustmentId = generateId();
     const adjustedAt = normalizeToUtcIso(adjusted_at);
 
     // Why: Checking stock and applying the signed delta inside ONE transaction guarantees
     // concurrent negative adjustments can never push product.quantity below 0.
     return store.transaction((draft) => {
-      const product = adjustmentRepository.getProductInDraft(draft, product_id);
-      if (!product) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Product "${product_id}" does not exist.`);
-      }
-      if (!product.active) {
-        throw new AppError(400, 'VALIDATION_ERROR', `Product "${product_id}" is inactive.`);
+      // Why: Check the Idempotency-Key first so a retried adjustment replays the original instead of
+      // writing off (or adding) the same stock twice.
+      const existing = adjustmentRepository.findByIdempotencyKeyInDraft(draft, idempotencyKey);
+      if (existing) {
+        assertSameIdempotentRequest(
+          idempotencyKey,
+          existing.product_id === product_id &&
+            existing.quantity === quantity &&
+            existing.reason === reason &&
+            isSameOptionalDate(adjusted_at, existing.adjusted_at),
+        );
+        return { record: existing, replayed: true };
       }
 
+      const product = adjustmentRepository.getProductInDraft(draft, product_id);
+      // Why: Correcting stock (damage, loss, a stocktake) is not new business, and a discontinued
+      // product can still be on the shelf, so inactive products are allowed (F10).
+      assertReference(product, 'product_id', 'Product', product_id, { requireActive: false });
+
       if (product.quantity + quantity < 0) {
-        throw new AppError(
-          409,
-          'CONFLICT',
+        throw fieldConflict(
+          'quantity',
+          'INSUFFICIENT_STOCK',
           `Adjustment (${quantity}) would make stock negative for "${product.name}" (current stock: ${product.quantity}).`,
+          { product_id, requested: -quantity, available: product.quantity },
         );
       }
 
@@ -79,9 +100,10 @@ export function createStockAdjustmentService(store) {
         unit_cost: product.latest_cost,
         reason,
         adjusted_at: adjustedAt,
+        idempotency_key: idempotencyKey,
       };
 
-      return adjustmentRepository.insert(draft, record);
+      return { record: adjustmentRepository.insert(draft, record), replayed: false };
     });
   }
 
@@ -107,24 +129,26 @@ export function createStockAdjustmentService(store) {
 
     const filtered = adjustmentRepository
       .list()
-      .map((record, index) => ({ record, index }))
-      .filter(({ record }) => {
+      // Why: Parse each date once here, not twice per comparison inside the sort.
+      .map((record, index) => ({
+        record,
+        index,
+        time: toUtcTimestamp(record.adjusted_at, 'start'),
+      }))
+      .filter(({ record, time }) => {
         if (product_id && record.product_id !== product_id) {
           return false;
         }
-        const adjustedTime = toUtcTimestamp(record.adjusted_at, 'start');
-        if (fromTime !== null && adjustedTime < fromTime) {
+        if (fromTime !== null && time < fromTime) {
           return false;
         }
-        if (toTime !== null && adjustedTime > toTime) {
+        if (toTime !== null && time > toTime) {
           return false;
         }
         return true;
       })
       .sort((a, b) => {
-        const diff =
-          toUtcTimestamp(b.record.adjusted_at, 'start') -
-          toUtcTimestamp(a.record.adjusted_at, 'start');
+        const diff = b.time - a.time;
         return diff !== 0 ? diff : b.index - a.index;
       })
       .map(({ record }) => record);

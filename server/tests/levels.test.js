@@ -1,4 +1,5 @@
 // Purpose: Integration tests for /api/v1/levels mirroring tests/brands.test.js.
+// Written by Victoria (PR #21); passes unchanged against the dev implementation.
 // Covers CRUD, validation errors, soft deactivation, persistence, and concurrency.
 
 import request from 'supertest';

@@ -1,75 +1,41 @@
-// Purpose: HTTP handlers for /api/v1/attributes and nested /values endpoints.
+// Purpose: Handle HTTP requests and responses for /api/v1/attributes and their values.
+// Controllers stay thin: read req.validated.*, call the service, and wrap results in { data }.
 
 /**
- * Create Express controllers for attributes and values.
- * @param {ReturnType<import('../services/attribute.service.js').createAttributeService>} service - Service.
- * @returns {object} Express route handlers.
+ * Create the attribute controller.
+ *
+ * @param {ReturnType<typeof import('../services/attribute.service.js').createAttributeService>} service
+ * @returns {Record<string, Function>} Route handlers.
  */
 export function createAttributeController(service) {
-  return {
-    async list(req, res, next) {
-      try {
-        res.status(200).json({ data: service.listAttributes(req.validated.query) });
-      } catch (err) {
-        next(err);
-      }
-    },
-    async getById(req, res, next) {
-      try {
-        res.status(200).json({ data: service.getAttributeById(req.validated.params.attribute_id) });
-      } catch (err) {
-        next(err);
-      }
-    },
-    async create(req, res, next) {
-      try {
-        res.status(201).json({ data: await service.createAttribute(req.validated.body) });
-      } catch (err) {
-        next(err);
-      }
-    },
-    async update(req, res, next) {
-      try {
-        res.status(200).json({
-          data: await service.updateAttribute(
-            req.validated.params.attribute_id,
-            req.validated.body,
-          ),
-        });
-      } catch (err) {
-        next(err);
-      }
-    },
-    async listValues(req, res, next) {
-      try {
-        res.status(200).json({
-          data: service.listValues(req.validated.params.attribute_id, req.validated.query),
-        });
-      } catch (err) {
-        next(err);
-      }
-    },
-    async createValue(req, res, next) {
-      try {
-        res.status(201).json({
-          data: await service.createValue(req.validated.params.attribute_id, req.validated.body),
-        });
-      } catch (err) {
-        next(err);
-      }
-    },
-    async updateValue(req, res, next) {
-      try {
-        res.status(200).json({
-          data: await service.updateValue(
-            req.validated.params.attribute_id,
-            req.validated.params.attribute_value_id,
-            req.validated.body,
-          ),
-        });
-      } catch (err) {
-        next(err);
-      }
-    },
-  };
+  function list(req, res) {
+    return res.status(200).json(service.listAttributes(req.validated.query));
+  }
+
+  function getById(req, res) {
+    return res.status(200).json({ data: service.getAttributeById(req.validated.params.id) });
+  }
+
+  async function create(req, res) {
+    const record = await service.createAttribute(req.validated.body);
+    return res.status(201).json({ data: record });
+  }
+
+  async function update(req, res) {
+    const record = await service.updateAttribute(req.validated.params.id, req.validated.body);
+    return res.status(200).json({ data: record });
+  }
+
+  async function createValue(req, res) {
+    const record = await service.createAttributeValue(req.validated.params.id, req.validated.body);
+    return res.status(201).json({ data: record });
+  }
+
+  async function updateValue(req, res) {
+    const { id, value_id: valueId } = req.validated.params;
+    const record = await service.updateAttributeValue(id, valueId, req.validated.body);
+    return res.status(200).json({ data: record });
+  }
+
+  return { list, getById, create, update, createValue, updateValue };
 }

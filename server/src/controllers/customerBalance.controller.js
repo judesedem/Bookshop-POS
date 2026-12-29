@@ -14,13 +14,12 @@ export function createCustomerBalanceController(balanceService) {
   /**
    * Handle GET /api/v1/customers/balances.
    *
-   * @param {import('express').Request} _req - Incoming HTTP request (unused).
+   * @param {import('express').Request} req - Incoming HTTP request with validated query.
    * @param {import('express').Response} res - Outgoing HTTP response.
    * @returns {import('express').Response} 200 response with non-zero customer balances.
    */
-  function listBalances(_req, res) {
-    const balances = balanceService.listCustomerBalances();
-    return res.status(200).json({ data: balances });
+  function listBalances(req, res) {
+    return res.status(200).json(balanceService.listCustomerBalances(req.validated.query));
   }
 
   /**

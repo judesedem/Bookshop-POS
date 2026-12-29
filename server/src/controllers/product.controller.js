@@ -1,48 +1,36 @@
-// Purpose: HTTP handlers for /api/v1/products endpoints.
+// Purpose: Handle HTTP requests and responses for /api/v1/products endpoints.
+// Controllers stay thin: read req.validated.*, call the service, and wrap results in { data }.
 
 /**
- * Create Express controllers for products.
- * @param {ReturnType<import('../services/product.service.js').createProductService>} service - Service.
- * @returns {object} Express route handlers.
+ * Create the product controller.
+ *
+ * @param {ReturnType<typeof import('../services/product.service.js').createProductService>} service
+ * @returns {Record<string, Function>} Route handlers.
  */
 export function createProductController(service) {
-  return {
-    async list(req, res, next) {
-      try {
-        res.status(200).json({ data: service.listProducts(req.validated.query) });
-      } catch (err) {
-        next(err);
-      }
-    },
-    async lowStock(req, res, next) {
-      try {
-        res.status(200).json({ data: service.listLowStock() });
-      } catch (err) {
-        next(err);
-      }
-    },
-    async getById(req, res, next) {
-      try {
-        res.status(200).json({ data: service.getProductById(req.validated.params.product_id) });
-      } catch (err) {
-        next(err);
-      }
-    },
-    async create(req, res, next) {
-      try {
-        res.status(201).json({ data: await service.createProduct(req.validated.body) });
-      } catch (err) {
-        next(err);
-      }
-    },
-    async update(req, res, next) {
-      try {
-        res.status(200).json({
-          data: await service.updateProduct(req.validated.params.product_id, req.validated.body),
-        });
-      } catch (err) {
-        next(err);
-      }
-    },
-  };
+  function list(req, res) {
+    return res.status(200).json(service.listProducts(req.validated.query));
+  }
+
+  function getById(req, res) {
+    return res.status(200).json({ data: service.getProductById(req.validated.params.id) });
+  }
+
+  function getByBarcode(req, res) {
+    return res
+      .status(200)
+      .json({ data: service.getProductByBarcode(req.validated.params.barcode) });
+  }
+
+  async function create(req, res) {
+    const record = await service.createProduct(req.validated.body);
+    return res.status(201).json({ data: record });
+  }
+
+  async function update(req, res) {
+    const record = await service.updateProduct(req.validated.params.id, req.validated.body);
+    return res.status(200).json({ data: record });
+  }
+
+  return { list, getById, getByBarcode, create, update };
 }
