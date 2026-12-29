@@ -6,18 +6,21 @@ import { createStockAdjustmentRepository } from '../repositories/stockAdjustment
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
 import { paginate } from '../utils/pagination.js';
+import { assertSameIdempotentRequest, isSameOptionalDate } from './idempotency.js';
 
 /**
  * Create the stock adjustment service bound to a store instance.
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
- *   createStockAdjustment: (input: {
+ *   createStockAdjustment: (
+ *     idempotencyKey: string,
+ *     input: {
  *     product_id: string,
  *     quantity: number,
  *     reason: 'damaged' | 'lost' | 'stocktake',
  *     adjusted_at?: string,
- *   }) => Promise<Record<string, unknown>>,
+ *   }) => Promise<{ record: Record<string, unknown>, replayed: boolean }>,
  *   listStockAdjustments: (filters?: {
  *     product_id?: string,
  *     from?: string,
@@ -37,21 +40,40 @@ export function createStockAdjustmentService(store) {
   /**
    * Record a stock adjustment atomically, ensuring stock never drops below 0 and latest_cost stays unchanged.
    *
+   * @param {string} idempotencyKey - Validated UUID from the Idempotency-Key header.
    * @param {{
    *   product_id: string,
    *   quantity: number,
    *   reason: 'damaged' | 'lost' | 'stocktake',
    *   adjusted_at?: string,
    * }} input - Validated adjustment payload.
-   * @returns {Promise<Record<string, unknown>>} Saved stock adjustment record.
+   * @returns {Promise<{ record: Record<string, unknown>, replayed: boolean }>} Saved record, or the
+   *   original record when a matching Idempotency-Key is replayed.
    */
-  async function createStockAdjustment({ product_id, quantity, reason, adjusted_at }) {
+  async function createStockAdjustment(
+    idempotencyKey,
+    { product_id, quantity, reason, adjusted_at },
+  ) {
     const adjustmentId = generateId();
     const adjustedAt = normalizeToUtcIso(adjusted_at);
 
     // Why: Checking stock and applying the signed delta inside ONE transaction guarantees
     // concurrent negative adjustments can never push product.quantity below 0.
     return store.transaction((draft) => {
+      // Why: Check the Idempotency-Key first so a retried adjustment replays the original instead of
+      // writing off (or adding) the same stock twice.
+      const existing = adjustmentRepository.findByIdempotencyKeyInDraft(draft, idempotencyKey);
+      if (existing) {
+        assertSameIdempotentRequest(
+          idempotencyKey,
+          existing.product_id === product_id &&
+            existing.quantity === quantity &&
+            existing.reason === reason &&
+            isSameOptionalDate(adjusted_at, existing.adjusted_at),
+        );
+        return { record: existing, replayed: true };
+      }
+
       const product = adjustmentRepository.getProductInDraft(draft, product_id);
       if (!product) {
         throw new AppError(400, 'VALIDATION_ERROR', `Product "${product_id}" does not exist.`);
@@ -79,9 +101,10 @@ export function createStockAdjustmentService(store) {
         unit_cost: product.latest_cost,
         reason,
         adjusted_at: adjustedAt,
+        idempotency_key: idempotencyKey,
       };
 
-      return adjustmentRepository.insert(draft, record);
+      return { record: adjustmentRepository.insert(draft, record), replayed: false };
     });
   }
 

@@ -5,7 +5,9 @@ import { AppError } from '../errors/AppError.js';
 import { createDeliveryRepository } from '../repositories/delivery.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
+import { isSafeTotal } from '../utils/money.js';
 import { paginate } from '../utils/pagination.js';
+import { assertSameIdempotentRequest, isSameOptionalDate } from './idempotency.js';
 
 /**
  * Compute the total cost of a delivery's lines in integer pesewas.
@@ -39,21 +41,34 @@ function formatDeliveryResponse(delivery, lines) {
 }
 
 /**
+ * Check whether incoming delivery lines match stored delivery items, ignoring line order.
+ *
+ * @param {Array<{ product_id: string, quantity: number, unit_cost: number }>} incoming - Request lines.
+ * @param {Array<{ product_id: string, quantity: number, unit_cost: number }>} stored - Stored items.
+ * @returns {boolean} True when both contain the same product, quantity, and unit_cost on every line.
+ */
+function isSameDeliveryLines(incoming, stored) {
+  const toKey = (line) => `${line.product_id}:${line.quantity}:${line.unit_cost}`;
+  const incomingKeys = incoming.map(toKey).sort();
+  const storedKeys = stored.map(toKey).sort();
+  return (
+    incomingKeys.length === storedKeys.length &&
+    incomingKeys.every((key, index) => key === storedKeys[index])
+  );
+}
+
+/**
  * Create the delivery service bound to a store instance.
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
- *   createDelivery: (input: {
+ *   createDelivery: (
+ *     idempotencyKey: string,
+ *     input: {
  *     supplier_id: string,
  *     delivered_at?: string,
  *     lines: Array<{ product_id: string, quantity: number, unit_cost: number }>,
- *   }) => Promise<{
- *     delivery_id: string,
- *     supplier_id: string,
- *     delivered_at: string,
- *     lines: Array<{ delivery_id: string, product_id: string, quantity: number, unit_cost: number }>,
- *     total: number,
- *   }>,
+ *   }) => Promise<{ record: Record<string, unknown>, replayed: boolean }>,
  *   listDeliveries: (filters?: {
  *     supplier_id?: string,
  *     from?: string,
@@ -73,26 +88,39 @@ export function createDeliveryService(store) {
   /**
    * Record a new supplier delivery atomically, updating product stock and latest_cost.
    *
+   * @param {string} idempotencyKey - Validated UUID from the Idempotency-Key header.
    * @param {{
    *   supplier_id: string,
    *   delivered_at?: string,
    *   lines: Array<{ product_id: string, quantity: number, unit_cost: number }>,
    * }} input - Validated delivery payload.
-   * @returns {Promise<{
-   *   delivery_id: string,
-   *   supplier_id: string,
-   *   delivered_at: string,
-   *   lines: Array<{ delivery_id: string, product_id: string, quantity: number, unit_cost: number }>,
-   *   total: number,
-   * }>} Saved delivery with lines and server-computed total in pesewas.
+   * @returns {Promise<{ record: Record<string, unknown>, replayed: boolean }>} Saved record, or the
+   *   original record when a matching Idempotency-Key is replayed.
    */
-  async function createDelivery({ supplier_id, delivered_at, lines }) {
+  async function createDelivery(idempotencyKey, { supplier_id, delivered_at, lines }) {
     const deliveryId = generateId();
     const deliveredAt = normalizeToUtcIso(delivered_at);
 
     // Why: Every check, stock increase, latest_cost update, and insert runs inside ONE
     // transaction so if any product is missing or inactive, nothing is written to memory or disk.
     return store.transaction((draft) => {
+      // Why: Check the Idempotency-Key first so a retried delivery replays the original instead of
+      // adding the same stock and supplier debt a second time.
+      const existing = deliveryRepository.findByIdempotencyKeyInDraft(draft, idempotencyKey);
+      if (existing) {
+        const existingItems = deliveryRepository.getItemsByDeliveryIdInDraft(
+          draft,
+          existing.delivery_id,
+        );
+        assertSameIdempotentRequest(
+          idempotencyKey,
+          existing.supplier_id === supplier_id &&
+            isSameOptionalDate(delivered_at, existing.delivered_at) &&
+            isSameDeliveryLines(lines, existingItems),
+        );
+        return { record: formatDeliveryResponse(existing, existingItems), replayed: true };
+      }
+
       const supplier = deliveryRepository.getSupplierInDraft(draft, supplier_id);
       if (!supplier) {
         throw new AppError(400, 'VALIDATION_ERROR', `Supplier "${supplier_id}" does not exist.`);
@@ -134,12 +162,33 @@ export function createDeliveryService(store) {
             `Product "${line.product_id}" does not belong to supplier "${supplier_id}".`,
           );
         }
+
+        // Why: Stock value (quantity × latest_cost) must stay an exact integer, so refuse a line
+        // that would push this product's stock value past Number.MAX_SAFE_INTEGER.
+        if (!isSafeTotal((product.quantity + line.quantity) * line.unit_cost)) {
+          throw new AppError(
+            400,
+            'VALIDATION_ERROR',
+            `Line for product "${line.product_id}" would make its stock value too large to record exactly.`,
+          );
+        }
+      }
+
+      // Why: Many maximum-size lines could add up past Number.MAX_SAFE_INTEGER, after which the
+      // delivery total and the supplier's debt would no longer be exact pesewas.
+      if (!isSafeTotal(computeDeliveryTotal(lines))) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          'Delivery total is too large to record exactly. Check the quantities and unit costs.',
+        );
       }
 
       const deliveryRecord = {
         delivery_id: deliveryId,
         supplier_id,
         delivered_at: deliveredAt,
+        idempotency_key: idempotencyKey,
       };
 
       const itemRecords = lines.map((line) => ({
@@ -163,7 +212,7 @@ export function createDeliveryService(store) {
       deliveryRepository.insertDelivery(draft, deliveryRecord);
       deliveryRepository.insertDeliveryItems(draft, itemRecords);
 
-      return formatDeliveryResponse(deliveryRecord, itemRecords);
+      return { record: formatDeliveryResponse(deliveryRecord, itemRecords), replayed: false };
     });
   }
 

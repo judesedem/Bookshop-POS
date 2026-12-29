@@ -7,18 +7,25 @@ import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
 import { paginate } from '../utils/pagination.js';
 import { computeSupplierBalanceFromData } from './supplierBalance.service.js';
+import {
+  assertSameIdempotentRequest,
+  isSameOptionalDate,
+  toStoredOptionalText,
+} from './idempotency.js';
 
 /**
  * Create the supplier payment service bound to a store instance.
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
- *   createSupplierPayment: (input: {
+ *   createSupplierPayment: (
+ *     idempotencyKey: string,
+ *     input: {
  *     supplier_id: string,
  *     amount: number,
  *     paid_at?: string,
  *     note?: string,
- *   }) => Promise<{ payment_id: string, supplier_id: string, amount: number, paid_at: string, note: string | null }>,
+ *   }) => Promise<{ record: Record<string, unknown>, replayed: boolean }>,
  *   listSupplierPayments: (filters?: {
  *     supplier_id?: string,
  *     from?: string,
@@ -38,10 +45,12 @@ export function createSupplierPaymentService(store) {
   /**
    * Record a supplier payment atomically after checking the supplier is active and amount <= balance owed.
    *
+   * @param {string} idempotencyKey - Validated UUID from the Idempotency-Key header.
    * @param {{ supplier_id: string, amount: number, paid_at?: string, note?: string }} input - Validated payload.
-   * @returns {Promise<{ payment_id: string, supplier_id: string, amount: number, paid_at: string, note: string | null }>}
+   * @returns {Promise<{ record: Record<string, unknown>, replayed: boolean }>} Saved record, or the
+   *   original record when a matching Idempotency-Key is replayed.
    */
-  async function createSupplierPayment({ supplier_id, amount, paid_at, note }) {
+  async function createSupplierPayment(idempotencyKey, { supplier_id, amount, paid_at, note }) {
     const paymentId = generateId();
     const paidAt = normalizeToUtcIso(paid_at);
 
@@ -49,6 +58,20 @@ export function createSupplierPaymentService(store) {
     // prevents two simultaneous payments from both seeing the old balance and overpaying.
     // Inactive suppliers may still be paid so the shop can settle leftover debt after stopping orders.
     return store.transaction((draft) => {
+      // Why: Check the Idempotency-Key before any other rule. A retried full payment must replay
+      // the original record, not fail the overpayment check because the debt is now 0.
+      const existing = paymentRepository.findByIdempotencyKeyInDraft(draft, idempotencyKey);
+      if (existing) {
+        assertSameIdempotentRequest(
+          idempotencyKey,
+          existing.supplier_id === supplier_id &&
+            existing.amount === amount &&
+            existing.note === toStoredOptionalText(note) &&
+            isSameOptionalDate(paid_at, existing.paid_at),
+        );
+        return { record: existing, replayed: true };
+      }
+
       const supplier = paymentRepository.getSupplierInDraft(draft, supplier_id);
       if (!supplier) {
         throw new AppError(400, 'VALIDATION_ERROR', `Supplier "${supplier_id}" does not exist.`);
@@ -75,10 +98,11 @@ export function createSupplierPaymentService(store) {
         supplier_id,
         amount,
         paid_at: paidAt,
-        note: note === undefined || note === '' ? null : note,
+        note: toStoredOptionalText(note),
+        idempotency_key: idempotencyKey,
       };
 
-      return paymentRepository.insert(draft, paymentRecord);
+      return { record: paymentRepository.insert(draft, paymentRecord), replayed: false };
     });
   }
 

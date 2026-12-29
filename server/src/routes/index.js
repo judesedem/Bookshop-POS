@@ -39,7 +39,10 @@ export function createApiRouter({
   const router = Router();
   const authService = createAuthService(config);
   const authController = createAuthController(authService);
-  const requireAuth = createRequireAuth({ jwtSecret: config.jwtSecret });
+  const requireAuth = createRequireAuth({
+    jwtSecret: config.jwtSecret,
+    jwtExpiresIn: config.jwtExpiresIn,
+  });
 
   // Public routes (no Bearer token required):
   router.use('/health', createHealthRouter());

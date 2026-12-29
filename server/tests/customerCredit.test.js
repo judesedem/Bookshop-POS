@@ -176,11 +176,15 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     });
 
     // Customer payment of 6000 -> balance drops to 5000.
-    const paymentRes = await request(app).post('/api/v1/customer-payments').set(authHeader).send({
-      customer_id: customer.customer_id,
-      amount: 6000,
-      note: 'Partial settlement',
-    });
+    const paymentRes = await request(app)
+      .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        customer_id: customer.customer_id,
+        amount: 6000,
+        note: 'Partial settlement',
+      });
     expect(paymentRes.status).toBe(201);
     expect(paymentRes.body.data.note).toBe('Partial settlement');
 
@@ -247,6 +251,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     for (const payload of badPayloads) {
       const res = await request(app)
         .post('/api/v1/customer-payments')
+        .set('Idempotency-Key', generateId())
         .set(authHeader)
         .send(payload);
       expect(res.status).toBe(400);
@@ -256,6 +261,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     // Overpayment returns 409 and includes balance owed (10000).
     const overpay = await request(app)
       .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ customer_id: customer.customer_id, amount: 12000 });
     expect(overpay.status).toBe(409);
@@ -265,6 +271,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     // Payment to INACTIVE customer with a balance succeeds (201).
     const inactivePay = await request(app)
       .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ customer_id: inactiveCustomer.customer_id, amount: 3000 });
     expect(inactivePay.status).toBe(201);
@@ -273,10 +280,12 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     const [p1, p2] = await Promise.all([
       request(app)
         .post('/api/v1/customer-payments')
+        .set('Idempotency-Key', generateId())
         .set(authHeader)
         .send({ customer_id: customer.customer_id, amount: 6000 }),
       request(app)
         .post('/api/v1/customer-payments')
+        .set('Idempotency-Key', generateId())
         .set(authHeader)
         .send({ customer_id: customer.customer_id, amount: 6000 }),
     ]);
@@ -293,6 +302,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     // Sequential second payment exceeding remaining 4000 -> 409 with 4000 in message.
     const seqOver = await request(app)
       .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ customer_id: customer.customer_id, amount: 5000 });
     expect(seqOver.status).toBe(409);
@@ -500,12 +510,14 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
 
     const p1 = await request(app)
       .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ customer_id: custA.customer_id, amount: 2000, paid_at: '2026-11-02T10:00:00Z' });
     expect(p1.status).toBe(201);
 
     const p2 = await request(app)
       .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ customer_id: custB.customer_id, amount: 3000, paid_at: '2026-11-12T10:00:00Z' });
     expect(p2.status).toBe(201);
@@ -540,7 +552,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
   it('returns 401 UNAUTHORIZED on every new customer credit endpoint without a token', async () => {
     const id = '550e8400-e29b-41d4-a716-446655440000';
     const responses = await Promise.all([
-      request(app).post('/api/v1/customer-payments').send({}),
+      request(app).post('/api/v1/customer-payments').set('Idempotency-Key', generateId()).send({}),
       request(app).get('/api/v1/customer-payments'),
       request(app).get(`/api/v1/customer-payments/${id}`),
       request(app).get('/api/v1/customers/balances'),

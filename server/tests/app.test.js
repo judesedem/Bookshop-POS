@@ -9,6 +9,7 @@ import { createApp } from '../src/app.js';
 import { AppError } from '../src/errors/AppError.js';
 import { errorHandler } from '../src/middleware/errorHandler.js';
 import { validate } from '../src/middleware/validate.js';
+import { createTestApp } from './helpers/testApp.js';
 
 /**
  * Build a minimal Express app for testing middleware (validate and errorHandler) in isolation.
@@ -168,5 +169,63 @@ describe('Stage 2: App core', () => {
         message: 'An unexpected error occurred.',
       },
     });
+  });
+
+  it('returns 413 PAYLOAD_TOO_LARGE instead of 500 when the JSON body is over 100kb', async () => {
+    const app = createApp();
+    const response = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ username: 'shopkeeper', password: 'x'.repeat(200_000) });
+
+    expect(response.status).toBe(413);
+    expect(response.body).toEqual({
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request body is too large. Send fewer items in one request.',
+      },
+    });
+  });
+
+  it('returns 415 UNSUPPORTED_MEDIA_TYPE instead of 500 for an unsupported body charset', async () => {
+    const app = createApp();
+    const response = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Content-Type', 'application/json; charset=klingon')
+      .send('{"username":"shopkeeper","password":"x"}');
+
+    expect(response.status).toBe(415);
+    expect(response.body.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+  });
+
+  it('returns 400 BAD_REQUEST instead of 500 for a broken URL encoding in a route param', async () => {
+    const { app, authHeader, cleanup } = await createTestApp();
+    try {
+      const response = await request(app).get('/api/v1/sales/%E0%A4%A').set(authHeader);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({
+        error: {
+          code: 'BAD_REQUEST',
+          message: 'The request URL is not valid. Check the link and try again.',
+        },
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('never exposes library error messages for framework 4xx errors', async () => {
+    const app = express();
+    app.get('/test-http-error', (_req, _res, next) => {
+      const err = new Error('internal library detail');
+      err.status = 403;
+      next(err);
+    });
+    app.use(errorHandler);
+
+    const response = await request(app).get('/test-http-error');
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('BAD_REQUEST');
+    expect(response.body.error.message).not.toContain('internal library detail');
   });
 });

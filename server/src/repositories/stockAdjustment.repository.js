@@ -9,6 +9,7 @@ const PRODUCT_COLLECTION = 'product';
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
+ *   findByIdempotencyKeyInDraft: (draft: Record<string, unknown>, key: string) => Record<string, unknown> | null,
  *   list: () => Array<Record<string, unknown>>,
  *   getById: (adjustmentId: string) => Record<string, unknown> | null,
  *   getProductInDraft: (draft: Record<string, unknown>, productId: string) => Record<string, unknown> | null,
@@ -86,7 +87,19 @@ export function createStockAdjustmentRepository(store) {
     return record;
   }
 
+  /**
+   * Find a record by its idempotency_key inside an active transaction draft.
+   *
+   * @param {Record<string, unknown>} draft - Mutable draft state from store.transaction().
+   * @param {string} key - Client-supplied Idempotency-Key UUID.
+   * @returns {Record<string, unknown> | null} Existing record or null.
+   */
+  function findByIdempotencyKeyInDraft(draft, key) {
+    return draft[ADJUSTMENT_COLLECTION].find((record) => record.idempotency_key === key) ?? null;
+  }
+
   return {
+    findByIdempotencyKeyInDraft,
     list,
     getById,
     getProductInDraft,

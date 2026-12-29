@@ -12,6 +12,7 @@ This folder contains the Node.js and Express backend for the Bookshop POS projec
 cd server
 npm install
 cp .env.example .env
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"   # paste the output into JWT_SECRET in .env
 npm run hash-password -- "your-password"   # paste the output into SHOP_PASSWORD_HASH in .env
 npm run seed
 npm run dev
@@ -36,6 +37,12 @@ Running `npm install` inside `server/` automatically installs the Husky pre-comm
 ## API
 
 All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login` require `Authorization: Bearer <token>`.
+
+**Idempotency rule:** Every money and stock write (`POST /sales`, `/deliveries`, `/customer-payments`, `/supplier-payments`, `/sale-returns`, `/supplier-returns`, `/stock-adjustments`) requires an `Idempotency-Key: <UUID>` header (`400` if missing or invalid). Create one key per form submission and reuse it on every retry of that submission. A retry with the same key and the same details returns the original record with `200` (no second record, and checks such as overpayment are not re-run); the same key with different details returns `422 UNPROCESSABLE_ENTITY`. The key is stored as `idempotency_key` on the record and returned in the response.
+
+**Limits rule:** Every write endpoint rejects with `400 VALIDATION_ERROR` any quantity above `100000` (or below `-100000` for stock adjustments), any money amount above `1000000000` pesewas (GH₵10,000,000), any `lines` array with more than `500` items, and any delivery or sale whose computed total would not be an exact integer (above `Number.MAX_SAFE_INTEGER`). Limits live in `src/schemas/limits.schema.js`.
+
+**Request errors:** A JSON body over `100kb` returns `413 PAYLOAD_TOO_LARGE`, an unsupported body charset returns `415 UNSUPPORTED_MEDIA_TYPE`, and a broken URL encoding returns `400 BAD_REQUEST`, all in the standard `{ error: { code, message } }` shape.
 
 **Timestamp rule:** Client-supplied record timestamps (`delivered_at`, `sold_at`, `paid_at`, `returned_at`, `adjusted_at`) more than 5 minutes in the future are rejected with `400 VALIDATION_ERROR`. Omitting the timestamp defaults to the current server UTC time; past dates are allowed.
 
@@ -109,7 +116,7 @@ curl -i "http://localhost:3000/api/v1/reports/sales-summary?from=2026-11-01&to=2
 
 - `PORT`: the port that the Express app listens on. Default value is `3000`.
 - `DATA_FILE`: path to the JSON data file. Default value is `data/db.json` (git-ignored).
-- `JWT_SECRET`: signing secret for JWT tokens (required in non-test runs, at least 32 characters).
+- `JWT_SECRET`: signing secret for JWT tokens (required in non-test runs, at least 32 characters; production refuses placeholder or publicly known values). Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
 - `JWT_EXPIRES_IN`: JWT token lifetime. Default value is `8h`.
 - `SHOP_USERNAME`: username for the single shopkeeper account.
 - `SHOP_PASSWORD_HASH`: `scrypt` password hash generated via `npm run hash-password`.
@@ -126,7 +133,8 @@ curl -i "http://localhost:3000/api/v1/reports/sales-summary?from=2026-11-01&to=2
 - **Password storage:** Passwords are hashed with `node:crypto` `scrypt` + random salts and checked with `timingSafeEqual` (including a dummy check on unknown usernames so timing and error messages match).
 - **Rate limiting:** All `/api/v1` routes share a per-IP limit (`300/min` default), with `GET /api/v1/health` exempt so uptime probes do not burn the quota. `POST /api/v1/auth/login` has a stricter per-IP limit (`10/15min` default) that counts failed attempts only (`skipSuccessfulRequests: true`), both returning `429 RATE_LIMITED`.
 - **Safe logging & headers:** `helmet` sets security headers, `cors` enforces an origin allowlist, `pino` redacts `Authorization` headers, and failed logins / rejected tokens are logged at `warn` level without secrets.
-- **Production startup checks:** When `NODE_ENV=production`, the server refuses to start unless `JWT_SECRET` (32+ chars), `CORS_ORIGIN`, and `SHOP_PASSWORD_HASH` are all explicitly set.
+- **Production startup checks:** When `NODE_ENV=production`, the server refuses to start unless `JWT_SECRET` (32+ chars, and not a placeholder or publicly known value such as the old `.env.example` placeholder), `CORS_ORIGIN`, and `SHOP_PASSWORD_HASH` are all explicitly set.
+- **Token age:** `requireAuth` also caps token age at `JWT_EXPIRES_IN` using the token's `iat` claim, so a token without an `exp` claim is still rejected once it is older than the configured lifetime.
 
 ### Known limits
 

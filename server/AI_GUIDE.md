@@ -41,7 +41,7 @@ Requests flow strictly in one direction:
 - Primary keys: `<table>_id` (for example `brand_id`, `supplier_id`).
 - Success response: `{ "data": ... }` (`200` for GET/PATCH, `201` for POST).
 - Error response: `{ "error": { "code": "...", "message": "..." } }` via `AppError` and `errorHandler`.
-- Allowed status codes: `200`, `201`, `400`, `401`, `404`, `409`, `422` (`UNPROCESSABLE_ENTITY`), `429`, `500`.
+- Allowed status codes: `200`, `201`, `400`, `401`, `404`, `409`, `413` (`PAYLOAD_TOO_LARGE`), `415` (`UNSUPPORTED_MEDIA_TYPE`), `422` (`UNPROCESSABLE_ENTITY`), `429`, `500`. `413`, `415` and framework `400 BAD_REQUEST` (for example a broken URL encoding) are produced only by `errorHandler`; services keep using `AppError`.
 - Use `PATCH /:id` for partial updates. **No `DELETE` routes** — deactivate records with `active: false`.
 - Dates are ISO strings in UTC. Client-supplied record timestamps (`sold_at`, `delivered_at`, `paid_at`, `returned_at`, `adjusted_at`) more than 5 minutes in the future are rejected with `400 VALIDATION_ERROR` (via `pastOrPresentIsoDateSchema` in `src/schemas/date.schema.js`); omitted dates default to now.
 - Authentication is applied once in `src/routes/index.js`: every new route mounted under `/api/v1` is protected automatically (no need to add `requireAuth` per route).
@@ -54,7 +54,9 @@ Requests flow strictly in one direction:
 - **Never** call `store.transaction()` inside another `store.transaction()` — `async-mutex` is not re-entrant and will deadlock.
 - Return only plain JSON data from transactions (no class instances, functions, or `undefined` fields).
 - Money is always **integer pesewas** (GH₵12.50 = `1250`), never floats.
+- Every quantity, money amount and `lines` array in a write schema must use the shared limits in `src/schemas/limits.schema.js` (`MAX_QUANTITY`, `MAX_MONEY_PESEWAS`, `MAX_LINES`), and any total a service computes on write must pass `isSafeTotal()` from `src/utils/money.js` before it is saved.
 - IDs are always created on the server with `generateId()` from `src/utils/id.js`.
+- Every `POST` that changes money or stock must validate `idempotencyHeaderSchema` (`src/schemas/idempotency.schema.js`) on `headers`, store `idempotency_key` on the record, and check it with `findByIdempotencyKeyInDraft()` as the **first** step inside the transaction, using the helpers in `src/services/idempotency.js` (replay returns `200`, a mismatched payload returns `422`).
 
 ## 5. Copy the Template (New Resource Steps)
 

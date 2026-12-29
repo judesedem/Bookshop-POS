@@ -244,6 +244,7 @@ describe('Stage 13: /api/v1/reports HTTP integration', () => {
 
     const delRes = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supplier.supplier_id,
@@ -262,11 +263,15 @@ describe('Stage 13: /api/v1/reports HTTP integration', () => {
       });
     expect(sale1.status).toBe(201);
 
-    const supPay = await request(app).post('/api/v1/supplier-payments').set(authHeader).send({
-      supplier_id: supplier.supplier_id,
-      amount: 5000,
-      paid_at: '2026-11-02T12:00:00Z',
-    });
+    const supPay = await request(app)
+      .post('/api/v1/supplier-payments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        supplier_id: supplier.supplier_id,
+        amount: 5000,
+        paid_at: '2026-11-02T12:00:00Z',
+      });
     expect(supPay.status).toBe(201);
 
     const sale2 = await request(app)
@@ -281,11 +286,15 @@ describe('Stage 13: /api/v1/reports HTTP integration', () => {
       });
     expect(sale2.status).toBe(201);
 
-    const custPay = await request(app).post('/api/v1/customer-payments').set(authHeader).send({
-      customer_id: customer.customer_id,
-      amount: 1000,
-      paid_at: '2026-11-03T15:00:00Z',
-    });
+    const custPay = await request(app)
+      .post('/api/v1/customer-payments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        customer_id: customer.customer_id,
+        amount: 1000,
+        paid_at: '2026-11-03T15:00:00Z',
+      });
     expect(custPay.status).toBe(201);
 
     // Change product selling_price and latest_cost AFTER the sales.
@@ -295,13 +304,17 @@ describe('Stage 13: /api/v1/reports HTTP integration', () => {
       target.latest_cost = 3000;
     });
 
-    const retRes = await request(app).post('/api/v1/sale-returns').set(authHeader).send({
-      sale_id: sale2.body.data.sale_id,
-      product_id: product.product_id,
-      quantity: 2,
-      reason: 'Damaged spine',
-      returned_at: '2026-11-04T09:00:00Z',
-    });
+    const retRes = await request(app)
+      .post('/api/v1/sale-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({
+        sale_id: sale2.body.data.sale_id,
+        product_id: product.product_id,
+        quantity: 2,
+        reason: 'Damaged spine',
+        returned_at: '2026-11-04T09:00:00Z',
+      });
     expect(retRes.status).toBe(201);
 
     const beforeReports = snapshotStore(store);
@@ -533,6 +546,7 @@ describe('Stage 13: /api/v1/reports HTTP integration', () => {
     // Debts: supDebt has +4000 owed; supCredit gets a return of 2000 (negative balance -2000 -> NOT counted).
     const d1 = await request(app)
       .post('/api/v1/deliveries')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({
         supplier_id: supDebt.supplier_id,
@@ -542,6 +556,7 @@ describe('Stage 13: /api/v1/reports HTTP integration', () => {
 
     const sr = await request(app)
       .post('/api/v1/supplier-returns')
+      .set('Idempotency-Key', generateId())
       .set(authHeader)
       .send({ product_id: pHealthy.product_id, quantity: 2, unit_cost: 1000 });
     expect(sr.status).toBe(201);

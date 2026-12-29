@@ -11,6 +11,8 @@ const PRODUCT_COLLECTION = 'product';
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
+ *   getItemsByDeliveryIdInDraft: (draft: Record<string, unknown>, deliveryId: string) => Array<Record<string, unknown>>,
+ *   findByIdempotencyKeyInDraft: (draft: Record<string, unknown>, key: string) => Record<string, unknown> | null,
  *   listDeliveries: () => Array<{ delivery_id: string, supplier_id: string, delivered_at: string }>,
  *   listDeliveryItems: () => Array<{ delivery_id: string, product_id: string, quantity: number, unit_cost: number }>,
  *   getDeliveryById: (deliveryId: string) => { delivery_id: string, supplier_id: string, delivered_at: string } | null,
@@ -138,7 +140,31 @@ export function createDeliveryRepository(store) {
     return updated;
   }
 
+  /**
+   * Find a record by its idempotency_key inside an active transaction draft.
+   *
+   * @param {Record<string, unknown>} draft - Mutable draft state from store.transaction().
+   * @param {string} key - Client-supplied Idempotency-Key UUID.
+   * @returns {Record<string, unknown> | null} Existing record or null.
+   */
+  function findByIdempotencyKeyInDraft(draft, key) {
+    return draft[DELIVERY_COLLECTION].find((record) => record.idempotency_key === key) ?? null;
+  }
+
+  /**
+   * Find all delivery items for a delivery_id inside an active transaction draft.
+   *
+   * @param {Record<string, unknown>} draft - Mutable draft state from store.transaction().
+   * @param {string} deliveryId - Delivery UUID.
+   * @returns {Array<Record<string, unknown>>} Delivery line items.
+   */
+  function getItemsByDeliveryIdInDraft(draft, deliveryId) {
+    return draft[DELIVERY_ITEM_COLLECTION].filter((item) => item.delivery_id === deliveryId);
+  }
+
   return {
+    getItemsByDeliveryIdInDraft,
+    findByIdempotencyKeyInDraft,
     listDeliveries,
     listDeliveryItems,
     getDeliveryById,

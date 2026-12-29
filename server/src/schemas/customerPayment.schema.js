@@ -3,6 +3,7 @@
 
 import { z } from 'zod';
 import { isoDateOrDatetimeSchema, pastOrPresentIsoDateSchema } from './date.schema.js';
+import { MAX_MONEY_PESEWAS } from './limits.schema.js';
 
 /**
  * Parse a query-string integer with a default value and optional upper bound.
@@ -40,7 +41,8 @@ export const createCustomerPaymentSchema = z.strictObject({
   amount: z
     .number({ error: 'amount must be a number' })
     .int({ error: 'amount must be a whole number of pesewas' })
-    .min(1, { error: 'amount must be at least 1 pesewa' }),
+    .min(1, { error: 'amount must be at least 1 pesewa' })
+    .max(MAX_MONEY_PESEWAS, { error: `amount must be at most ${MAX_MONEY_PESEWAS} pesewas` }),
   paid_at: pastOrPresentIsoDateSchema.optional(),
   note: z
     .string({ error: 'note must be a string' })

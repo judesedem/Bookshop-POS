@@ -3,6 +3,7 @@
 
 import { z } from 'zod';
 import { isoDateOrDatetimeSchema, pastOrPresentIsoDateSchema } from './date.schema.js';
+import { MAX_QUANTITY } from './limits.schema.js';
 
 /**
  * Parse a query-string integer with a default value and optional upper bound.
@@ -41,7 +42,8 @@ export const createSaleReturnSchema = z.strictObject({
   quantity: z
     .number({ error: 'quantity must be a number' })
     .int({ error: 'quantity must be a whole number' })
-    .min(1, { error: 'quantity must be at least 1' }),
+    .min(1, { error: 'quantity must be at least 1' })
+    .max(MAX_QUANTITY, { error: `quantity must be at most ${MAX_QUANTITY}` }),
   reason: z
     .string({ error: 'reason is required' })
     .trim()

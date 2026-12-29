@@ -7,19 +7,22 @@ import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
 import { paginate } from '../utils/pagination.js';
 import { computeCustomerBalanceFromData } from './customerBalance.service.js';
+import { assertSameIdempotentRequest, isSameOptionalDate } from './idempotency.js';
 
 /**
  * Create the sale return service bound to a store instance.
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
- *   createSaleReturn: (input: {
+ *   createSaleReturn: (
+ *     idempotencyKey: string,
+ *     input: {
  *     sale_id: string,
  *     product_id: string,
  *     quantity: number,
  *     reason: string,
  *     returned_at?: string,
- *   }) => Promise<Record<string, unknown>>,
+ *   }) => Promise<{ record: Record<string, unknown>, replayed: boolean }>,
  *   listSaleReturns: (filters?: {
  *     sale_id?: string,
  *     customer_id?: string,
@@ -41,6 +44,7 @@ export function createSaleReturnService(store) {
   /**
    * Record a customer return atomically, restocking the product and splitting refund into credit vs cash.
    *
+   * @param {string} idempotencyKey - Validated UUID from the Idempotency-Key header.
    * @param {{
    *   sale_id: string,
    *   product_id: string,
@@ -48,15 +52,34 @@ export function createSaleReturnService(store) {
    *   reason: string,
    *   returned_at?: string,
    * }} input - Validated customer return payload.
-   * @returns {Promise<Record<string, unknown>>} Saved sale return record.
+   * @returns {Promise<{ record: Record<string, unknown>, replayed: boolean }>} Saved record, or the
+   *   original record when a matching Idempotency-Key is replayed.
    */
-  async function createSaleReturn({ sale_id, product_id, quantity, reason, returned_at }) {
+  async function createSaleReturn(
+    idempotencyKey,
+    { sale_id, product_id, quantity, reason, returned_at },
+  ) {
     const returnId = generateId();
     const returnedAt = normalizeToUtcIso(returned_at);
 
     // Why: Checking already-returned quantities, computing the credit/cash split, restocking,
     // and saving the return inside ONE transaction prevents concurrent over-returns.
     return store.transaction((draft) => {
+      // Why: Check the Idempotency-Key first so a retried return replays the original instead of
+      // restocking twice and paying the cash refund twice.
+      const existing = returnRepository.findByIdempotencyKeyInDraft(draft, idempotencyKey);
+      if (existing) {
+        assertSameIdempotentRequest(
+          idempotencyKey,
+          existing.sale_id === sale_id &&
+            existing.product_id === product_id &&
+            existing.quantity === quantity &&
+            existing.reason === reason &&
+            isSameOptionalDate(returned_at, existing.returned_at),
+        );
+        return { record: existing, replayed: true };
+      }
+
       const sale = returnRepository.getSaleInDraft(draft, sale_id);
       if (!sale) {
         throw new AppError(400, 'VALIDATION_ERROR', `Sale "${sale_id}" does not exist.`);
@@ -121,9 +144,10 @@ export function createSaleReturnService(store) {
         cash_refunded: cashRefunded,
         reason,
         returned_at: returnedAt,
+        idempotency_key: idempotencyKey,
       };
 
-      return returnRepository.insert(draft, record);
+      return { record: returnRepository.insert(draft, record), replayed: false };
     });
   }
 

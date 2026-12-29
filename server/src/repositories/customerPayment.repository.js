@@ -9,6 +9,7 @@ const CUSTOMER_COLLECTION = 'customer';
  *
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
+ *   findByIdempotencyKeyInDraft: (draft: Record<string, unknown>, key: string) => Record<string, unknown> | null,
  *   list: () => Array<{ payment_id: string, customer_id: string, amount: number, paid_at: string, note: string | null }>,
  *   getById: (paymentId: string) => { payment_id: string, customer_id: string, amount: number, paid_at: string, note: string | null } | null,
  *   getCustomerInDraft: (draft: Record<string, unknown>, customerId: string) => Record<string, unknown> | null,
@@ -61,7 +62,19 @@ export function createCustomerPaymentRepository(store) {
     return payment;
   }
 
+  /**
+   * Find a record by its idempotency_key inside an active transaction draft.
+   *
+   * @param {Record<string, unknown>} draft - Mutable draft state from store.transaction().
+   * @param {string} key - Client-supplied Idempotency-Key UUID.
+   * @returns {Record<string, unknown> | null} Existing record or null.
+   */
+  function findByIdempotencyKeyInDraft(draft, key) {
+    return draft[PAYMENT_COLLECTION].find((record) => record.idempotency_key === key) ?? null;
+  }
+
   return {
+    findByIdempotencyKeyInDraft,
     list,
     getById,
     getCustomerInDraft,

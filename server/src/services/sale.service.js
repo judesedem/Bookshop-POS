@@ -5,6 +5,7 @@ import { AppError } from '../errors/AppError.js';
 import { createSaleRepository } from '../repositories/sale.repository.js';
 import { normalizeToUtcIso, toUtcTimestamp } from '../utils/dates.js';
 import { generateId } from '../utils/id.js';
+import { isSafeTotal } from '../utils/money.js';
 import { paginate } from '../utils/pagination.js';
 import { computeCustomerBalanceFromData } from './customerBalance.service.js';
 
@@ -205,6 +206,17 @@ export function createSaleService(store) {
       }
 
       const total = resolvedLines.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+
+      // Why: A total past Number.MAX_SAFE_INTEGER is no longer exact pesewas, which would corrupt
+      // the receipt, the customer's balance, and every report that includes this sale.
+      if (!isSafeTotal(total)) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          'Sale total is too large to record exactly. Check the quantities.',
+        );
+      }
+
       const effectiveAmountPaid = amount_paid ?? total;
 
       if (effectiveAmountPaid > total) {

@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import { createDeliveryController } from '../controllers/delivery.controller.js';
 import { validate } from '../middleware/validate.js';
+import { idempotencyHeaderSchema } from '../schemas/idempotency.schema.js';
 import {
   createDeliverySchema,
   deliveryIdParamSchema,
@@ -22,7 +23,14 @@ export function createDeliveryRouter(store) {
   const deliveryService = createDeliveryService(store);
   const deliveryController = createDeliveryController(deliveryService);
 
-  router.post('/', validate(createDeliverySchema, 'body'), deliveryController.create);
+  // Why: Idempotency-Key is required so a double tap or a retry on a flaky connection can never
+  // record the same money or stock movement twice.
+  router.post(
+    '/',
+    validate(idempotencyHeaderSchema, 'headers'),
+    validate(createDeliverySchema, 'body'),
+    deliveryController.create,
+  );
   router.get('/', validate(listDeliveriesQuerySchema, 'query'), deliveryController.list);
   router.get(
     '/:delivery_id',

@@ -20,8 +20,14 @@ export function createSaleReturnController(returnService) {
    * @returns {Promise<import('express').Response>} 201 response with the created sale return.
    */
   async function create(req, res) {
-    const record = await returnService.createSaleReturn(req.validated.body);
-    return res.status(201).json({ data: record });
+    const { record, replayed } = await returnService.createSaleReturn(
+      req.validated.headers['idempotency-key'],
+      req.validated.body,
+    );
+
+    // Why: 200 tells the client this was a replay of an already-saved request (same
+    // Idempotency-Key), while 201 means a new record was created just now.
+    return res.status(replayed ? 200 : 201).json({ data: record });
   }
 
   /**

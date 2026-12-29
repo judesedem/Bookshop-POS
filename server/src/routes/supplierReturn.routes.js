@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import { createSupplierReturnController } from '../controllers/supplierReturn.controller.js';
 import { validate } from '../middleware/validate.js';
+import { idempotencyHeaderSchema } from '../schemas/idempotency.schema.js';
 import {
   createSupplierReturnSchema,
   listSupplierReturnsQuerySchema,
@@ -22,7 +23,14 @@ export function createSupplierReturnRouter(store) {
   const returnService = createSupplierReturnService(store);
   const returnController = createSupplierReturnController(returnService);
 
-  router.post('/', validate(createSupplierReturnSchema, 'body'), returnController.create);
+  // Why: Idempotency-Key is required so a double tap or a retry on a flaky connection can never
+  // record the same money or stock movement twice.
+  router.post(
+    '/',
+    validate(idempotencyHeaderSchema, 'headers'),
+    validate(createSupplierReturnSchema, 'body'),
+    returnController.create,
+  );
   router.get('/', validate(listSupplierReturnsQuerySchema, 'query'), returnController.list);
   router.get(
     '/:return_id',

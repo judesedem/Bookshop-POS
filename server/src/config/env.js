@@ -11,6 +11,28 @@ const DEFAULT_LOGIN_RATE_LIMIT_MAX = 10;
 // machine or CI runner. Non-test runs NEVER fall back to this value.
 const TEST_FALLBACK_JWT_SECRET = 'test-only-jwt-secret-must-be-at-least-32-chars';
 
+// Why: Secrets that were ever published (the old .env.example value, the test fallback above)
+// or that still read like a placeholder are public knowledge. Anyone could use them to sign a
+// valid token, so production must refuse them even though they pass the length check.
+const KNOWN_PUBLIC_JWT_SECRETS = new Set([
+  'replace-with-a-long-random-secret-at-least-32-chars',
+  TEST_FALLBACK_JWT_SECRET,
+]);
+const PLACEHOLDER_SECRET_PATTERN = /replace[-_ ]?with|change[-_ ]?me|your[-_ ]?secret|placeholder/i;
+
+export const GENERATE_SECRET_HINT =
+  "Generate one with: node -e \"console.log(require('node:crypto').randomBytes(32).toString('base64url'))\"";
+
+/**
+ * Check whether a JWT secret is a published or placeholder value that must never be used in production.
+ *
+ * @param {string} secret - Candidate JWT_SECRET value.
+ * @returns {boolean} True when the secret is publicly known or looks like a placeholder.
+ */
+export function isPublicOrPlaceholderSecret(secret) {
+  return KNOWN_PUBLIC_JWT_SECRETS.has(secret) || PLACEHOLDER_SECRET_PATTERN.test(secret);
+}
+
 /**
  * Parse a comma-separated CORS_ORIGIN string into a clean list of allowed origins.
  *
@@ -123,7 +145,15 @@ export function loadConfig(overrides = {}) {
   // prevents accidentally deploying an insecure server.
   if (!isTest && jwtSecret.length < MIN_JWT_SECRET_LENGTH) {
     throw new Error(
-      `JWT_SECRET must be set and at least ${MIN_JWT_SECRET_LENGTH} characters long.`,
+      `JWT_SECRET must be set and at least ${MIN_JWT_SECRET_LENGTH} characters long. ${GENERATE_SECRET_HINT}`,
+    );
+  }
+
+  // Why: A long but publicly known secret is as unsafe as no secret at all, so production
+  // refuses placeholder or published values before the port opens.
+  if (isProduction && isPublicOrPlaceholderSecret(jwtSecret)) {
+    throw new Error(
+      `JWT_SECRET is a placeholder or publicly known value and must not be used when NODE_ENV=production. ${GENERATE_SECRET_HINT}`,
     );
   }
 
