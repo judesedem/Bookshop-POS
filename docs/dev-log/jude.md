@@ -692,3 +692,15 @@ How to test it:
   - The SQLite store checks the Node version before opening the database, and refuses with a clear message instead of crashing (tested on a real 22.13.0). `engine-strict` in `.npmrc` was tried and dropped: `lint-staged` (dev only) declares `>=22.22.1`, so it would block `npm ci` on every supported version below that.
   - CI now tests 22.14.0 and `lts/*`.
 - **How to test:** `cd server && npm test`. On Node 22.13, starting the server prints the version message.
+
+## 2026-12-29 — Live check of the SQLite upgrade
+
+- **Files changed:** `docs/dev-log/jude.md`
+- **What:** a full upgrade, run on a scratch copy of `server/` with the real server process, `npm run seed`, `npm run migrate-to-sqlite` and `npm run backup` (the real `data/` and `.env` were not used). 17 of 17 checks passed:
+  - Old JSON shop: seeded, then two sales and a customer payment through the API; shuts down cleanly.
+  - Upgrade without migrating: the server refuses to start, names `npm run migrate-to-sqlite`, and creates no database.
+  - Migration: 47 records copied and checked; `db.json` unchanged byte for byte.
+  - SQLite on the default `data/bookshop.db`: eight list and report views and an old receipt match the JSON server exactly; the old `Idempotency-Key` replays (200, same sale); the next bill is `B-000003`.
+  - `npm run backup` while running; a sale after it; a restart keeps all four sales.
+  - Restore drill, following the steps in `server/README.md` (delete `-wal`/`-shm`, copy the backup over): serves exactly the state at backup time.
+- **Found on the way:** nothing in the server. My first script paid more than a sale's total, which the API correctly refused.
