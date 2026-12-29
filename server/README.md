@@ -8,15 +8,55 @@ This folder contains the Node.js and Express backend for the Bookshop POS projec
 
 ## Local setup
 
+Requires Node.js 22.13.0 or newer. Run in a terminal (macOS, Linux, or Git Bash on Windows):
+
 ```bash
 cd server
 npm install
 cp .env.example .env
-node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"   # paste the output into JWT_SECRET in .env
-npm run hash-password -- "your-password"   # paste the output into SHOP_PASSWORD_HASH in .env
+```
+
+Fill in the two secrets in `server/.env` (never commit this file):
+
+- `JWT_SECRET`: paste the output of `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
+- `SHOP_PASSWORD_HASH`: run `npm run hash-password`, type the shopkeeper password at the hidden prompt, and paste the printed hash. You log in with `SHOP_USERNAME` (default `shopkeeper`) and that password.
+
+Then load sample data and start the server on `http://localhost:3000`:
+
+```bash
 npm run seed
 npm run dev
 ```
+
+## Your first sale (walkthrough)
+
+With the server running and seeded, these commands log in, scan a seeded book by barcode, check the cart, sell it and fetch the receipt. They use `node` (already installed) to read fields out of JSON, so no other tool is needed. Run them in a second terminal, and put your own password in the first line.
+
+```bash
+SHOP_PASSWORD='your-password'
+API=http://localhost:3000/api/v1
+field() { node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{const j=JSON.parse(s);if(!j.data){console.error(j.error.code+': '+j.error.message);process.exit(1)}console.log(j.data.$1)})"; }
+
+# 1. Log in and keep the token (valid for JWT_EXPIRES_IN, default 8 hours).
+TOKEN=$(curl -s -X POST "$API/auth/login" -H "Content-Type: application/json" \
+  -d "{\"username\":\"shopkeeper\",\"password\":\"$SHOP_PASSWORD\"}" | field token)
+
+# 2. Scan a barcode: the seeded "Core Mathematics" (JHS 1) book.
+PRODUCT_ID=$(curl -s "$API/products/by-barcode/9789988000011" -H "Authorization: Bearer $TOKEN" | field product_id)
+
+# 3. Preview the cart: prices, stock, problems and can_submit. Nothing is saved.
+CART="{\"lines\":[{\"product_id\":\"$PRODUCT_ID\",\"quantity\":2}],\"amount_paid\":10000}"
+curl -s -X POST "$API/sales/preview" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$CART"; echo
+
+# 4. Save the sale with a new Idempotency-Key (reuse a key only to retry the same sale).
+SALE_ID=$(curl -s -X POST "$API/sales" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(node -p 'crypto.randomUUID()')" -d "$CART" | field sale_id)
+
+# 5. Fetch the printable receipt.
+curl -s "$API/sales/$SALE_ID/receipt" -H "Authorization: Bearer $TOKEN"; echo
+```
+
+To browse products instead of scanning, use `GET /api/v1/products?q=math` (search by name or barcode). If a step fails, `field` prints the server's error instead of a value, for example `UNAUTHORIZED: Invalid username or password` The usual causes are a wrong password, an expired token, or a server that was not seeded.
 
 ## Scripts
 
@@ -29,7 +69,7 @@ npm run dev
 - `npm run seed` — Populate sample data through the real services: brands, levels, attributes, two suppliers, two customers, five products and one opening-stock delivery per supplier (refuses if data already exists unless you pass `npm run seed -- --force`, which skips records that already exist).
 - `npm run bench` — Build a synthetic database (default 100,000 two-line sales, about three years of a busy shop; pass a count with `npm run bench -- 20000`) in a temporary folder and print the median time of one sale, the sales list and the dashboard. Never touches `DATA_FILE`.
 - `npm run backup` — Copy the active data file (`DATA_FILE`, default `data/db.json`) to a validated, timestamped file in `server/backups/` and keep only the newest 14 backups.
-- `npm run hash-password -- "<password>"` — Print a `scrypt` password hash for `SHOP_PASSWORD_HASH`.
+- `npm run hash-password` — Ask for a password at a hidden prompt (twice, at least 8 characters) and print its `scrypt` hash for `SHOP_PASSWORD_HASH`. Piped input also works (`printf '%s' "$PW" | npm run hash-password --silent`). A password given as an argument still works, but it is saved in shell history.
 
 ## Pre-commit hook
 
@@ -81,24 +121,26 @@ All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login
 - Input detail codes come from Zod: `INVALID_TYPE`, `INVALID_FORMAT`, `INVALID_VALUE`, `TOO_SMALL`, `TOO_BIG`, `CUSTOM`, and `UNKNOWN_FIELD` (one per unexpected field).
 - Business detail codes, with their extra data:
 
-  | Code                                        | Field                                                        | Extra data                               |
-  | ------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------- |
-  | `NOT_FOUND`, `INACTIVE`                     | the reference, such as `supplier_id` or `lines.2.product_id` | `id`                                     |
-  | `DUPLICATE`                                 | `name`, `value` or `barcode`                                 |                                          |
-  | `DUPLICATE_PRODUCT`                         | `name`                                                       | `product_id` of the existing twin        |
-  | `DUPLICATE_LINE`                            | `lines.N.product_id`                                         | `product_id`                             |
-  | `INSUFFICIENT_STOCK`                        | `lines.N.quantity` or `quantity`                             | `product_id`, `requested`, `available`   |
-  | `EXCEEDS_TOTAL`                             | `amount_paid`                                                | `total`                                  |
-  | `REQUIRED_FOR_CREDIT`                       | `customer_id`                                                | `total`, `amount_paid`                   |
-  | `EXCEEDS_BALANCE`                           | `amount`                                                     | `balance_owed`                           |
-  | `EXCEEDS_RETURNABLE`                        | `quantity`                                                   | `returnable`, `sold`, `already_returned` |
-  | `NOT_ON_SALE`                               | `product_id`                                                 |                                          |
-  | `WRONG_SUPPLIER`                            | `lines.N.product_id`                                         | `product_id`, `product_supplier_id`      |
-  | `SUPPLIER_NOT_FOUND`, `SUPPLIER_INACTIVE`   | `product_id` (supplier returns)                              | `supplier_id`                            |
-  | `REQUIRED_FOR_TYPE`, `NOT_ALLOWED_FOR_TYPE` | `level_id` or `brand_id`                                     | `type`                                   |
-  | `ONE_VALUE_PER_ATTRIBUTE`                   | `value_ids.N`                                                | `attribute_id`                           |
-  | `TOTAL_TOO_LARGE`                           | `lines` or `lines.N.quantity`                                |                                          |
-  | `IDEMPOTENCY_KEY_REUSED`                    | `idempotency-key` (headers)                                  |                                          |
+  | Code                                        | Field                                                        | Extra data                                       |
+  | ------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------ |
+  | `NOT_FOUND`, `INACTIVE`                     | the reference, such as `supplier_id` or `lines.2.product_id` | `id`                                             |
+  | `DUPLICATE`                                 | `name`, `value` or `barcode`                                 |                                                  |
+  | `DUPLICATE_PRODUCT`                         | `name`                                                       | `product_id` of the existing twin                |
+  | `DUPLICATE_LINE`                            | `lines.N.product_id`                                         | `product_id`                                     |
+  | `INSUFFICIENT_STOCK`                        | `lines.N.quantity` or `quantity`                             | `product_id`, `requested`, `available`           |
+  | `EXCEEDS_TOTAL`                             | `amount_paid`                                                | `total`                                          |
+  | `REQUIRED_FOR_CREDIT`                       | `customer_id`                                                | `total`, `amount_paid`                           |
+  | `EXCEEDS_BALANCE`                           | `amount`                                                     | `balance_owed`                                   |
+  | `EXCEEDS_RETURNABLE`                        | `quantity`                                                   | `returnable`, `sold`, `already_returned`         |
+  | `NOT_ON_SALE`                               | `product_id`                                                 |                                                  |
+  | `WRONG_SUPPLIER`                            | `lines.N.product_id`                                         | `product_id`, `product_supplier_id`              |
+  | `SUPPLIER_NOT_FOUND`, `SUPPLIER_INACTIVE`   | `product_id` (supplier returns)                              | `supplier_id`                                    |
+  | `REQUIRED_FOR_TYPE`, `NOT_ALLOWED_FOR_TYPE` | `level_id` or `brand_id`                                     | `type`                                           |
+  | `ONE_VALUE_PER_ATTRIBUTE`                   | `value_ids.N`                                                | `attribute_id`                                   |
+  | `TOTAL_TOO_LARGE`                           | `lines` or `lines.N.quantity`                                |                                                  |
+  | `CREDIT_LIMIT_EXCEEDED`                     | `customer_id`                                                | `credit_limit`, `balance_before`, `balance_owed` |
+  | `ALREADY_VOIDED`, `NOTHING_TO_VOID`         | `null` (the whole sale)                                      |                                                  |
+  | `IDEMPOTENCY_KEY_REUSED`                    | `idempotency-key` (headers)                                  |                                                  |
 
 - Errors not tied to a field (`401`, `404` by ID, `413`, `415`, `429`, `500`) have no `details`.
 
@@ -145,15 +187,7 @@ Records are never deleted: there is no `DELETE` route, and `PATCH { "active": fa
 - `GET /api/v1/sales/:sale_id/receipt` — Printable receipt data: `shop` (`SHOP_NAME`, `SHOP_ADDRESS`, `SHOP_PHONE`), `bill_no`, `sold_at`, `customer` (`name`, `phone`, and `balance_owed` across all their sales now), `lines` (`product_name`, `quantity`, `unit_price`, `line_total`), `total`, `amount_paid`, `balance_due`, `voided`.
 - `POST /api/v1/sales/:sale_id/void` — Undo a sale rung up by mistake (wrong customer, wrong payment type, entered twice). Requires an `Idempotency-Key`; optional body `{ "reason": "..." }` (default `"Sale voided"`). In one transaction it writes a `sale_return` with `kind: "void"` for every unit not already returned, restocks them, and refunds with the normal split (customer debt first, the rest in cash), then records a `sale_void`. Returns `201` with the lines and `refund_total`, `credit_applied`, `cash_refunded`; `200` on a replay; `409` with `ALREADY_VOIDED` or `NOTHING_TO_VOID`; `404` for an unknown sale. To fix a mistaken sale, void it and ring it up again.
 
-Example `POST /api/v1/sales` with `Idempotency-Key`:
-
-```bash
-curl -i -X POST http://localhost:3000/api/v1/sales \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000" \
-  -d '{"lines":[{"product_id":"<PRODUCT_UUID>","quantity":2}]}'
-```
+A full worked example (log in, find a product, preview, sell, receipt) is in [Your first sale](#your-first-sale-walkthrough).
 
 ### Customer payments and balances
 

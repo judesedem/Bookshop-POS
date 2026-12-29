@@ -553,3 +553,13 @@ How to test it:
   - Measured at 100,000 two-line sales (`npm run bench`): one sale 600–790 ms → 180 ms, `GET /sales` 340–390 ms → 37 ms, dashboard 450–570 ms → 153 ms. The cost is about 55 MB more memory at rest for the cached text; both versions run in a 384 MB heap.
   - What remains is writing the whole file on each change (about 120 ms at 55 MB). SQLite behind the existing repositories is the fix for that, and stays the open storage decision.
 - **How to test:** `cd server && npm test && npm run lint && npm run format:check && npm run bench`.
+
+## 2026-12-29 — Review fix F9: setup and examples that work as written
+
+- **Files changed:** `README.md`, `server/README.md`, `server/.env.example`, `server/scripts/hash-password.js`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - The root README now has the real setup: Node 22.13.0+, `cp .env.example .env`, the two secrets, `seed`, `dev` and a health check, then points to `server/README.md`. Before, `npm start` crashed on the missing `JWT_SECRET` and step 3 went to a `client/` folder that does not exist; it is now listed as not started. The "test checklist" that never existed is removed.
+  - The server README's sale example used a placeholder product UUID and could not succeed. It is replaced by a "Your first sale" walkthrough (log in, scan a seeded barcode, preview, sell, receipt) that needs only `curl` and `node` and prints the server's error code if a step fails. It was run as written on a fresh copy with a throwaway `.env` and data file.
+  - `npm run hash-password` now asks for the password twice at a hidden prompt (at least 8 characters), so it is not saved in shell history or visible in the process list. Piped input works for scripts; an argument still works, with a warning.
+  - The error-code table gains `CREDIT_LIMIT_EXCEEDED`, `ALREADY_VOIDED` and `NOTHING_TO_VOID` from F7.
+- **How to test:** follow the root README on a fresh clone, then run the walkthrough block in `server/README.md` with your password.
