@@ -236,7 +236,17 @@ function evaluateSale(data, { customer_id, amount_paid, lines }) {
     customer = data.customer().find((item) => item.customer_id === customer_id) ?? null;
     const problem = referenceProblem(customer, 'customer_id', 'Customer', customer_id);
     if (problem) {
-      saleProblems.push(problem);
+      // Why: An inactive customer is closed to new business, even for cash, so tell the cashier
+      // the two ways forward instead of only "inactive".
+      saleProblems.push(
+        problem.code === 'INACTIVE'
+          ? {
+              ...problem,
+              name: customer.name,
+              message: `Customer "${customer.name}" is inactive. Reactivate them, or leave the customer empty to record a walk-in sale.`,
+            }
+          : problem,
+      );
       customer = null;
     }
   }

@@ -485,7 +485,6 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
       { product_id: product.product_id, quantity: -1 },
       { product_id: product.product_id, quantity: -1, reason: 'not-in-enum' },
       { product_id: missingUuid, quantity: 1, reason: 'stocktake' },
-      { product_id: inactiveProduct.product_id, quantity: 1, reason: 'stocktake' },
       { product_id: product.product_id, quantity: 1, reason: 'stocktake', unit_cost: 100 },
     ];
 
@@ -498,6 +497,14 @@ describe('Stage 12: Credit limit 0 fix, sale returns, and stock adjustments', ()
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     }
+
+    // Why: Correcting the stock of an inactive product is allowed; it is not new business (F10).
+    const inactiveRes = await request(app)
+      .post('/api/v1/stock-adjustments')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({ product_id: inactiveProduct.product_id, quantity: 1, reason: 'stocktake' });
+    expect(inactiveRes.status).toBe(201);
 
     // Two concurrent negative adjustments of -8 against stock 12 -> one 201 and one 409, final stock 4.
     const [a1, a2] = await Promise.all([

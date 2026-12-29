@@ -5,6 +5,8 @@ import { AppError } from '../errors/AppError.js';
 import { fieldConflict } from '../errors/fieldErrors.js';
 import { createLevelRepository } from '../repositories/level.repository.js';
 import { generateId } from '../utils/id.js';
+import { paginate } from '../utils/pagination.js';
+import { containsText } from '../utils/text.js';
 import { compareNames } from './masterData.js';
 
 /**
@@ -31,11 +33,13 @@ export function createLevelService(store) {
   }
 
   // Why: Levels are a short pick list (about 15), so they are returned whole, in natural order.
-  function listLevels({ active } = {}) {
-    return levelRepository
+  function listLevels({ q, active, page, limit } = {}) {
+    const levels = levelRepository
       .list()
       .filter((level) => active === undefined || level.active === active)
+      .filter((level) => q === undefined || containsText(level.name, q))
       .sort((a, b) => compareNames(a.name, b.name));
+    return paginate(levels, { page, limit });
   }
 
   function getLevelById(id) {

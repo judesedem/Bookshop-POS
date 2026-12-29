@@ -210,6 +210,7 @@ A void writes one `sale_return` with `kind = "void"` for every unit not already 
 8. `bill_no` is issued by the server inside the same write as the sale, from the `counter` record. It is never reused.
 9. Every sale, delivery, payment, return and adjustment request carries an `Idempotency-Key` UUID that the front end creates once per form submission and reuses on every retry of that submission. The server records each key once: a retry with the same key and the same details returns the original record (`200`), and the same key with different details is refused (`422`). The front end still disables the button after the first click, and retries a failed or timed-out request with the same key.
 10. All reads and writes go through one data-layer interface, so moving to SQLite or Postgres later is easy.
+11. An inactive record (`active = false`) is closed to new business (sales, deliveries, new links from products) but never blocks settling or reversing existing business (payments, customer and supplier returns, voids, stock adjustments). Inactive records with a balance still show in balances and debts.
 
 ## Open items
 

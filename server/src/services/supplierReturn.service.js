@@ -118,11 +118,14 @@ export function createSupplierReturnService(store) {
 
       const supplier = returnRepository.getSupplierInDraft(draft, product.supplier_id);
       // Why: The supplier comes from the product, so its problems are reported on product_id.
-      if (!supplier || !supplier.active) {
+      // An inactive supplier is allowed on purpose: sending unsold stock back reverses existing
+      // business and lowers the debt, which is exactly what a shop does when it stops dealing with
+      // a publisher (same rule as supplier payments).
+      if (!supplier) {
         throw fieldError(
           'product_id',
-          supplier ? 'SUPPLIER_INACTIVE' : 'SUPPLIER_NOT_FOUND',
-          `Supplier "${product.supplier_id}" ${supplier ? 'is inactive' : 'does not exist'}.`,
+          'SUPPLIER_NOT_FOUND',
+          `Supplier "${product.supplier_id}" does not exist.`,
           { supplier_id: product.supplier_id },
         );
       }

@@ -3,6 +3,8 @@
 
 import { AppError } from '../errors/AppError.js';
 import { createCustomerBalanceRepository } from '../repositories/customerBalance.repository.js';
+import { paginate } from '../utils/pagination.js';
+import { matchesNameOrPhone } from './masterData.js';
 
 /**
  * Calculate one customer's balance from raw collection arrays (works on both store snapshots and drafts).
@@ -23,50 +25,94 @@ import { createCustomerBalanceRepository } from '../repositories/customerBalance
  * }} Calculated customer balance breakdown in integer pesewas.
  */
 export function computeCustomerBalanceFromData(customer, data) {
-  const customerId = customer.customer_id;
+  // Why: For one customer, narrow to their own records first, so the calculator indexes only those.
+  const sales = data.sales.filter((sale) => sale.customer_id === customer.customer_id);
+  const saleIds = new Set(sales.map((sale) => sale.sale_id));
+  return createCustomerBalanceCalculator({
+    sales,
+    saleItems: data.saleItems.filter((item) => saleIds.has(item.sale_id)),
+    customerPayments: data.customerPayments.filter(
+      (payment) => payment.customer_id === customer.customer_id,
+    ),
+    saleReturns: (data.saleReturns ?? []).filter((record) => saleIds.has(record.sale_id)),
+  })(customer);
+}
 
+/**
+ * Index the data once and return a function that computes any customer's balance from it.
+ * Use this when computing many balances from the same data (lists, reports): each balance then
+ * costs only that customer's own records instead of a pass over every sale line.
+ *
+ * @param {Parameters<typeof computeCustomerBalanceFromData>[1]} data - Collection arrays.
+ * @returns {(customer: { customer_id: string, credit_limit?: number | null }) => ReturnType<typeof computeCustomerBalanceFromData>} Balance calculator.
+ */
+export function createCustomerBalanceCalculator(data) {
   const saleTotalsById = new Map();
   for (const item of data.saleItems) {
-    const prev = saleTotalsById.get(item.sale_id) ?? 0;
-    saleTotalsById.set(item.sale_id, prev + item.quantity * item.unit_price);
+    saleTotalsById.set(
+      item.sale_id,
+      (saleTotalsById.get(item.sale_id) ?? 0) + item.quantity * item.unit_price,
+    );
   }
 
   // Why: Fully paid sales have (saleTotal - amount_paid) === 0, so summing (saleTotal - amount_paid)
   // across the customer's sales naturally counts only the unpaid credit portion.
-  const customerSales = data.sales.filter((sale) => sale.customer_id === customerId);
-  const customerSaleIds = new Set(customerSales.map((sale) => sale.sale_id));
+  const creditSalesByCustomer = new Map();
+  const customerBySaleId = new Map();
+  for (const sale of data.sales) {
+    if (sale.customer_id === null || sale.customer_id === undefined) {
+      continue;
+    }
+    customerBySaleId.set(sale.sale_id, sale.customer_id);
+    const unpaid = (saleTotalsById.get(sale.sale_id) ?? 0) - sale.amount_paid;
+    creditSalesByCustomer.set(
+      sale.customer_id,
+      (creditSalesByCustomer.get(sale.customer_id) ?? 0) + unpaid,
+    );
+  }
 
-  const totalCreditSales = customerSales.reduce((sum, sale) => {
-    const saleTotal = saleTotalsById.get(sale.sale_id) ?? 0;
-    return sum + (saleTotal - sale.amount_paid);
-  }, 0);
-
-  const totalPaid = data.customerPayments
-    .filter((payment) => payment.customer_id === customerId)
-    .reduce((sum, payment) => sum + payment.amount, 0);
+  const paidByCustomer = new Map();
+  for (const payment of data.customerPayments) {
+    paidByCustomer.set(
+      payment.customer_id,
+      (paidByCustomer.get(payment.customer_id) ?? 0) + payment.amount,
+    );
+  }
 
   // Why: Each sale_return stores credit_applied (the portion of the refund that reduced this
   // customer's debt at return time, capped so balance_owed never goes below 0).
-  const totalCreditReturns = (data.saleReturns ?? [])
-    .filter((record) => customerSaleIds.has(record.sale_id))
-    .reduce((sum, record) => sum + (record.credit_applied ?? 0), 0);
+  const creditReturnsByCustomer = new Map();
+  for (const record of data.saleReturns ?? []) {
+    const customerId = customerBySaleId.get(record.sale_id);
+    if (customerId !== undefined) {
+      creditReturnsByCustomer.set(
+        customerId,
+        (creditReturnsByCustomer.get(customerId) ?? 0) + (record.credit_applied ?? 0),
+      );
+    }
+  }
 
-  const balanceOwed = totalCreditSales - totalPaid - totalCreditReturns;
-  // Why: Explicit null/undefined check so credit_limit === 0 means "no credit allowed"
-  // (any balance > 0 is over_limit), while null/undefined means "no limit".
-  const creditLimit =
-    customer.credit_limit === null || customer.credit_limit === undefined
-      ? null
-      : customer.credit_limit;
-  const overLimit = creditLimit !== null && balanceOwed > creditLimit;
+  return (customer) => {
+    const customerId = customer.customer_id;
+    const totalCreditSales = creditSalesByCustomer.get(customerId) ?? 0;
+    const totalPaid = paidByCustomer.get(customerId) ?? 0;
+    const balanceOwed =
+      totalCreditSales - totalPaid - (creditReturnsByCustomer.get(customerId) ?? 0);
+    // Why: Explicit null/undefined check so credit_limit === 0 means "no credit allowed"
+    // (any balance > 0 is over_limit), while null/undefined means "no limit".
+    const creditLimit =
+      customer.credit_limit === null || customer.credit_limit === undefined
+        ? null
+        : customer.credit_limit;
 
-  return {
-    customer_id: customerId,
-    total_credit_sales: totalCreditSales,
-    total_paid: totalPaid,
-    balance_owed: balanceOwed,
-    credit_limit: creditLimit,
-    over_limit: overLimit,
+    return {
+      customer_id: customerId,
+      total_credit_sales: totalCreditSales,
+      total_paid: totalPaid,
+      balance_owed: balanceOwed,
+      credit_limit: creditLimit,
+      over_limit: creditLimit !== null && balanceOwed > creditLimit,
+    };
   };
 }
 
@@ -134,18 +180,24 @@ export function createCustomerBalanceService(store) {
    *   over_limit: boolean,
    * }>} Non-zero customer balances sorted descending by balance_owed.
    */
-  function listCustomerBalances() {
+  function listCustomerBalances({ q, active, page, limit } = {}) {
     const snapshot = balanceRepository.readBalanceSnapshot();
+    const balanceOf = createCustomerBalanceCalculator(snapshot);
 
     // Why: Include inactive customers too so any unpaid debt stays visible until collected;
     // expose active so the UI can mark deactivated customers clearly.
-    return snapshot.customers
+    const balances = snapshot.customers
+      .filter((record) => active === undefined || record.active === active)
+      .filter((record) => q === undefined || matchesNameOrPhone(record, q))
       .map((customer) => ({
-        ...computeCustomerBalanceFromData(customer, snapshot),
+        ...balanceOf(customer),
+        name: customer.name,
+        phone: customer.phone ?? null,
         active: customer.active,
       }))
       .filter((balance) => balance.balance_owed !== 0)
       .sort((a, b) => b.balance_owed - a.balance_owed);
+    return paginate(balances, { page, limit });
   }
 
   return {

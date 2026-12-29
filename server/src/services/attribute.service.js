@@ -5,6 +5,8 @@ import { AppError } from '../errors/AppError.js';
 import { fieldConflict } from '../errors/fieldErrors.js';
 import { createAttributeRepository } from '../repositories/attribute.repository.js';
 import { generateId } from '../utils/id.js';
+import { paginate } from '../utils/pagination.js';
+import { containsText } from '../utils/text.js';
 import { compareNames } from './masterData.js';
 
 /**
@@ -69,13 +71,19 @@ export function createAttributeService(store) {
   }
 
   // Why: With active=true the picker gets only active attributes and only their active values.
-  function listAttributes({ active } = {}) {
-    const allValues = values.list();
-    return attributes
+  function listAttributes({ q, active, page, limit } = {}) {
+    const matching = attributes
       .list()
       .filter((attribute) => active === undefined || attribute.active === active)
-      .sort((a, b) => compareNames(a.name, b.name))
-      .map((attribute) => withValues(attribute, allValues, active));
+      .filter((attribute) => q === undefined || containsText(attribute.name, q))
+      .sort((a, b) => compareNames(a.name, b.name));
+    const paged = paginate(matching, { page, limit });
+    // Why: Attach values only to the attributes on this page.
+    const allValues = values.list();
+    return {
+      ...paged,
+      data: paged.data.map((attribute) => withValues(attribute, allValues, active)),
+    };
   }
 
   function getAttributeById(id) {

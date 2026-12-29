@@ -69,6 +69,7 @@ export const topProductsQuerySchema = withValidatedDateRange(
   z.strictObject({
     from: isoDateOrDatetimeSchema,
     to: isoDateOrDatetimeSchema,
+    page: createQueryIntSchema(1, 'page'),
     limit: createQueryIntSchema(10, 'limit', 100),
     sort_by: z
       .enum(['quantity', 'revenue', 'profit'], {

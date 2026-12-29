@@ -16,6 +16,9 @@ import { AppError } from '../errors/AppError.js';
 import { fieldConflict } from '../errors/fieldErrors.js';
 import { createBrandRepository } from '../repositories/brand.repository.js';
 import { generateId } from '../utils/id.js';
+import { paginate } from '../utils/pagination.js';
+import { containsText } from '../utils/text.js';
+import { compareNames } from './masterData.js';
 
 /**
  * Normalize a brand name for case-insensitive uniqueness comparisons.
@@ -62,14 +65,14 @@ export function createBrandService(store) {
    * @param {{ active?: boolean }} [filters={}] - Optional query filters.
    * @returns {Array<{ brand_id: string, name: string, active: boolean }>} Matching brand records.
    */
-  function listBrands(filters = {}) {
-    const brands = brandRepository.list();
+  function listBrands({ q, active, page, limit } = {}) {
+    const brands = brandRepository
+      .list()
+      .filter((brand) => active === undefined || brand.active === active)
+      .filter((brand) => q === undefined || containsText(brand.name, q))
+      .sort((a, b) => compareNames(a.name, b.name));
 
-    if (filters.active === undefined) {
-      return brands;
-    }
-
-    return brands.filter((brand) => brand.active === filters.active);
+    return paginate(brands, { page, limit });
   }
 
   /**

@@ -134,7 +134,8 @@ describe('Stage 13: Pure report unit tests', () => {
       limit: 10,
     });
 
-    expect(ranked.map((r) => r.product_id)).toEqual(['a-id-1', 'a-id-2', 'b-id']);
+    expect(ranked.data.map((r) => r.product_id)).toEqual(['a-id-1', 'a-id-2', 'b-id']);
+    expect(ranked.meta).toEqual({ page: 1, limit: 10, total: 3, total_pages: 1 });
   });
 
   it('groups across month boundaries with zeros for quiet months and builds dashboard from pure functions', () => {

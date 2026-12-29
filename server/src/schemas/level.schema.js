@@ -2,7 +2,12 @@
 // Mirrors the brands template so levels and brands behave the same for the front end.
 
 import { z } from 'zod';
-import { createBooleanQuerySchema, createTextSchema } from './common.schema.js';
+import {
+  createBooleanQuerySchema,
+  createTextSchema,
+  paginationQueryShape,
+  searchQuerySchema,
+} from './common.schema.js';
 
 const levelNameSchema = createTextSchema('name', 50);
 
@@ -24,5 +29,7 @@ export const levelIdParamSchema = z.strictObject({
 });
 
 export const listLevelsQuerySchema = z.strictObject({
+  q: searchQuerySchema,
   active: createBooleanQuerySchema('active'),
+  ...paginationQueryShape,
 });

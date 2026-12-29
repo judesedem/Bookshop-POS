@@ -9,7 +9,7 @@
  */
 export function createLevelController(service) {
   function list(req, res) {
-    return res.status(200).json({ data: service.listLevels(req.validated.query) });
+    return res.status(200).json(service.listLevels(req.validated.query));
   }
 
   function getById(req, res) {

@@ -35,8 +35,7 @@ export function createReportController(reportService) {
    * @returns {import('express').Response} 200 response with top products list.
    */
   function topProducts(req, res) {
-    const data = reportService.getTopProducts(req.validated.query);
-    return res.status(200).json({ data });
+    return res.status(200).json(reportService.getTopProducts(req.validated.query));
   }
 
   /**

@@ -475,6 +475,8 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
     expect(balancesRes.body.data).toEqual([
       {
         customer_id: custHigh.customer_id,
+        name: custHigh.name,
+        phone: custHigh.phone ?? null,
         active: true,
         total_credit_sales: 15000,
         total_paid: 0,
@@ -484,6 +486,8 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
       },
       {
         customer_id: custLow.customer_id,
+        name: custLow.name,
+        phone: custLow.phone ?? null,
         active: false,
         total_credit_sales: 5000,
         total_paid: 0,
@@ -492,6 +496,7 @@ describe('Stage 11: Customer payments, customer balances, and credit-limit warni
         over_limit: false,
       },
     ]);
+    expect(balancesRes.body.meta).toEqual({ page: 1, limit: 20, total: 2, total_pages: 1 });
 
     const missing = await request(app)
       .get('/api/v1/customers/550e8400-e29b-41d4-a716-446655440000/balance')

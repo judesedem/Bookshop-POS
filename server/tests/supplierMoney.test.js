@@ -295,6 +295,8 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     expect(balancesRes.body.data).toEqual([
       {
         supplier_id: supplier.supplier_id,
+        name: supplier.name,
+        phone: supplier.phone ?? null,
         active: false,
         total_delivered: 10000,
         total_paid: 0,
@@ -381,7 +383,6 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
 
     const badPayloads = [
       { product_id: missingUuid, quantity: 1, unit_cost: 1000 },
-      { product_id: inactiveSupplierProduct.product_id, quantity: 1, unit_cost: 1000 },
       { product_id: product.product_id, quantity: 0, unit_cost: 1000 },
       { product_id: product.product_id, quantity: -1, unit_cost: 1000 },
       { product_id: product.product_id, quantity: 1.5, unit_cost: 1000 },
@@ -399,6 +400,14 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     }
+
+    // Why: Returning stock to an inactive supplier reverses existing business, so it is allowed (F10).
+    const inactiveReturn = await request(app)
+      .post('/api/v1/supplier-returns')
+      .set('Idempotency-Key', generateId())
+      .set(authHeader)
+      .send({ product_id: inactiveSupplierProduct.product_id, quantity: 1, unit_cost: 1000 });
+    expect(inactiveReturn.status).toBe(201);
   });
 
   it('lists non-zero supplier balances (active and inactive) sorted descending and returns 404 for unknown supplier', async () => {
@@ -453,6 +462,8 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
     expect(balancesRes.body.data).toEqual([
       {
         supplier_id: supHigh.supplier_id,
+        name: supHigh.name,
+        phone: supHigh.phone ?? null,
         active: true,
         total_delivered: 10000,
         total_paid: 0,
@@ -461,6 +472,8 @@ describe('Stage 9: Supplier payments, supplier returns, and supplier balances', 
       },
       {
         supplier_id: supLow.supplier_id,
+        name: supLow.name,
+        phone: supLow.phone ?? null,
         active: true,
         total_delivered: 2000,
         total_paid: 0,

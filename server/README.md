@@ -79,6 +79,22 @@ Running `npm install` inside `server/` automatically installs the Husky pre-comm
 
 All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login` require `Authorization: Bearer <token>`.
 
+### Conventions (true for every endpoint)
+
+- **One record:** `{ "data": { ... } }`. **Lists:** `{ "data": [ ... ], "meta": { "page", "limit", "total", "total_pages" } }`, always paged with `?page=` (default `1`) and `?limit=` (default `20`, or `10` for top products; max `100`). Pick lists accept `?q=` (search) and `?active=true|false`. Unknown query fields are refused with `400` and an `UNKNOWN_FIELD` detail. **Reports** that are a single summary (dashboard, sales summary, stock value, debts) return `{ "data": { ... } }`.
+- **Writes:** `201` for a new record, `200` for an `Idempotency-Key` replay. Money and stock writes need the key (see below).
+- **Errors:** `{ "error": { code, message, details? } }` (see Error details below).
+- **Inactive records** (`active: false`) are closed to **new business** but never block **settling or reversing** existing business:
+
+  | Inactive record               | Refused (new business)                                                                      | Always allowed (settle or reverse)                                |
+  | ----------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+  | Customer                      | new sales, even cash (`INACTIVE` on `customer_id`: reactivate, or leave the customer empty) | payments, sale returns, voids, balance lookups                    |
+  | Supplier                      | new deliveries, new products                                                                | payments, supplier returns, balance lookups                       |
+  | Product                       | sales, deliveries                                                                           | sale returns, supplier returns, stock adjustments, barcode lookup |
+  | Brand, level, attribute value | new or changed products that use it                                                         | existing products keep it                                         |
+
+  Inactive records still appear in lists (filter with `?active=true`) and in balances and debts, so money owed is never hidden.
+
 **Idempotency rule:** Every money and stock write (`POST /sales`, `/deliveries`, `/customer-payments`, `/supplier-payments`, `/sale-returns`, `/supplier-returns`, `/stock-adjustments`) requires an `Idempotency-Key: <UUID>` header (`400` if missing or invalid). Create one key per form submission and reuse it on every retry of that submission. A retry with the same key and the same details returns the original record with `200` (no second record, and checks such as overpayment are not re-run); the same key with different details returns `422 UNPROCESSABLE_ENTITY`. The key is stored as `idempotency_key` on the record and returned in the response.
 
 **Limits rule:** Every write endpoint rejects with `400 VALIDATION_ERROR` any quantity above `100000` (or below `-100000` for stock adjustments), any money amount above `1000000000` pesewas (GH₵10,000,000), any `lines` array with more than `500` items, and any delivery or sale whose computed total would not be an exact integer (above `Number.MAX_SAFE_INTEGER`). Limits live in `src/schemas/limits.schema.js`.
@@ -134,7 +150,7 @@ All `/api/v1` endpoints except `GET /api/v1/health` and `POST /api/v1/auth/login
   | `EXCEEDS_RETURNABLE`                        | `quantity`                                                   | `returnable`, `sold`, `already_returned`         |
   | `NOT_ON_SALE`                               | `product_id`                                                 |                                                  |
   | `WRONG_SUPPLIER`                            | `lines.N.product_id`                                         | `product_id`, `product_supplier_id`              |
-  | `SUPPLIER_NOT_FOUND`, `SUPPLIER_INACTIVE`   | `product_id` (supplier returns)                              | `supplier_id`                                    |
+  | `SUPPLIER_NOT_FOUND`                        | `product_id` (supplier returns)                              | `supplier_id`                                    |
   | `REQUIRED_FOR_TYPE`, `NOT_ALLOWED_FOR_TYPE` | `level_id` or `brand_id`                                     | `type`                                           |
   | `ONE_VALUE_PER_ATTRIBUTE`                   | `value_ids.N`                                                | `attribute_id`                                   |
   | `TOTAL_TOO_LARGE`                           | `lines` or `lines.N.quantity`                                |                                                  |
@@ -152,8 +168,9 @@ Records are never deleted: there is no `DELETE` route, and `PATCH { "active": fa
 
 - **Suppliers:** `POST /api/v1/suppliers` (`name` unique, optional `phone`), `GET /api/v1/suppliers` (`?q=` name or phone, `?active=`, `?page=`, `?limit=`), `GET /api/v1/suppliers/:id`, `PATCH /api/v1/suppliers/:id` (`name`, `phone` or `null`, `active`).
 - **Customers:** `POST /api/v1/customers` (`name`, optional `phone`, `type` `"customer"` (default) or `"bookseller"`, `credit_limit` in pesewas or `null` for no limit), `GET /api/v1/customers` (`?q=` name or phone, `?type=`, `?active=`, `?page=`, `?limit=`), `GET /api/v1/customers/:id`, `PATCH /api/v1/customers/:id`. Names are not unique: show the phone to tell two customers apart.
-- **Levels:** `POST /api/v1/levels` (`name` unique, such as `"JHS 1"`), `GET /api/v1/levels` (`?active=`, whole list in natural order: JHS 2 before JHS 10), `GET /api/v1/levels/:id`, `PATCH /api/v1/levels/:id`.
-- **Attributes and values:** `POST /api/v1/attributes` (`name` unique, such as `"cover"`), `GET /api/v1/attributes` (each with its `values`; `?active=true` returns only active attributes and active values), `GET /api/v1/attributes/:id`, `PATCH /api/v1/attributes/:id`, `POST /api/v1/attributes/:id/values` (`value` unique within the attribute, such as `"thick"`), `PATCH /api/v1/attributes/:id/values/:value_id`.
+- **Brands:** `POST /api/v1/brands` (`name` unique), `GET /api/v1/brands` (`?q=`, `?active=`, `?page=`, `?limit=`, sorted by name), `GET /api/v1/brands/:id`, `PATCH /api/v1/brands/:id` (`name`, `active`).
+- **Levels:** `POST /api/v1/levels` (`name` unique, such as `"JHS 1"`), `GET /api/v1/levels` (`?q=`, `?active=`, `?page=`, `?limit=`, natural order: JHS 2 before JHS 10), `GET /api/v1/levels/:id`, `PATCH /api/v1/levels/:id`.
+- **Attributes and values:** `POST /api/v1/attributes` (`name` unique, such as `"cover"`), `GET /api/v1/attributes` (each with its `values`; `?q=`, `?page=`, `?limit=`; `?active=true` returns only active attributes and active values), `GET /api/v1/attributes/:id`, `PATCH /api/v1/attributes/:id`, `POST /api/v1/attributes/:id/values` (`value` unique within the attribute, such as `"thick"`), `PATCH /api/v1/attributes/:id/values/:value_id`.
 - **Products:** `POST /api/v1/products` with `type` (`"book"` needs `level_id` and no `brand_id`; `"stationery"` needs `brand_id` and no `level_id`), `name`, `supplier_id`, `selling_price` (pesewas), optional `barcode` (letters, digits or dashes; spaces are removed; unique, case-insensitive), `low_stock_level` (default `0`) and `value_ids` (at most one value per attribute). A new product starts with `quantity: 0` and `latest_cost: 0`; stock only changes through deliveries, sales, returns and adjustments, so `quantity` and `latest_cost` are never accepted. Two products may not share the same name, level, brand, supplier and attribute values (`409`, inactive products included). Responses add `level_name`, `brand_name` and `attributes` (`attribute_id`, `name`, `value_id`, `value`).
   - `GET /api/v1/products` — Point of Sale search: `?q=` (name, barcode, level, brand or attribute value), `?barcode=`, `?type=`, `?level_id=`, `?brand_id=`, `?supplier_id=`, `?active=`, `?low_stock=` (`quantity <= low_stock_level`), `?page=`, `?limit=` (default `20`, max `100`). Sorted by name.
   - `GET /api/v1/products/by-barcode/:barcode` — Exact lookup for a scanner; returns the product even when inactive (check `active`), or `404`.
@@ -170,9 +187,9 @@ Records are never deleted: there is no `DELETE` route, and `PATCH { "active": fa
 
 - `POST /api/v1/supplier-payments` — Record a payment to any existing supplier (active or inactive) with `supplier_id`, positive integer `amount` in pesewas, optional `paid_at`, optional `note`. Rejects overpayments with `409 CONFLICT` including the current balance owed. Append-only (no `PUT`/`PATCH`/`DELETE`).
 - `GET /api/v1/supplier-payments` & `GET /api/v1/supplier-payments/:payment_id` — List payments newest first (filters `supplier_id`, `from`, `to`, pagination `page`, `limit` default `20`, max `100`) or fetch one (`404` if missing).
-- `POST /api/v1/supplier-returns` — Record a single-product return to its active supplier (`product_id`, positive integer `quantity`, integer `unit_cost` >= 0, optional `reason`, optional `returned_at`). Atomically reduces stock without changing `latest_cost` and reduces supplier debt (negative credit balances allowed). Append-only.
+- `POST /api/v1/supplier-returns` — Record a single-product return to its supplier, active or inactive (`product_id`, positive integer `quantity`, integer `unit_cost` >= 0, optional `reason`, optional `returned_at`). Atomically reduces stock without changing `latest_cost` and reduces supplier debt (negative credit balances allowed). Append-only.
 - `GET /api/v1/supplier-returns` & `GET /api/v1/supplier-returns/:return_id` — List returns newest first (same filters and pagination) or fetch one (`404` if missing).
-- `GET /api/v1/suppliers/balances` — Return `{ supplier_id, active, total_delivered, total_paid, total_returned, balance_owed }` for every supplier (active or inactive) with a non-zero balance, sorted descending by `balance_owed`.
+- `GET /api/v1/suppliers/balances` — Paged list of `{ supplier_id, name, phone, active, total_delivered, total_paid, total_returned, balance_owed }` for every supplier (active or inactive) with a non-zero balance, largest debt first (`?q=` name or phone, `?active=`, `?page=`, `?limit=`).
 - `GET /api/v1/suppliers/:supplier_id/balance` — Return the calculated balance breakdown for one supplier (`404` if missing).
 
 ### Sales (point of sale)
@@ -193,14 +210,14 @@ A full worked example (log in, find a product, preview, sell, receipt) is in [Yo
 
 - `POST /api/v1/customer-payments` — Record a payment from any existing customer (active or inactive) with `customer_id`, positive integer `amount` in pesewas, optional `paid_at`, optional `note`. Rejects overpayments with `409 CONFLICT` including the current balance owed. Append-only (no `PUT`/`PATCH`/`DELETE`).
 - `GET /api/v1/customer-payments` & `GET /api/v1/customer-payments/:payment_id` — List payments newest first (filters `customer_id`, `from`, `to`, pagination `page`, `limit` default `20`, max `100`) or fetch one (`404` if missing).
-- `GET /api/v1/customers/balances` — Return `{ customer_id, active, total_credit_sales, total_paid, balance_owed, credit_limit, over_limit }` for every customer (active or inactive) with a non-zero balance, sorted descending by `balance_owed`.
+- `GET /api/v1/customers/balances` — Paged list of `{ customer_id, name, phone, active, total_credit_sales, total_paid, balance_owed, credit_limit, over_limit }` for every customer (active or inactive) with a non-zero balance, largest debt first (`?q=` name or phone, `?active=`, `?page=`, `?limit=`).
 - `GET /api/v1/customers/:customer_id/balance` — Return the calculated balance breakdown for one customer (`404` if missing).
 
 ### Customer returns (`sale_return`) and stock adjustments
 
 - `POST /api/v1/sale-returns` — Record a customer return against a sale line (`sale_id`, `product_id`, positive integer `quantity`, required `reason`, optional `returned_at`). Atomically checks cumulative returnable quantity (`409` if exceeded), restocks the product without changing `latest_cost`, and computes `refund_total = quantity × original sale_item.unit_price`. **Refund split rule:** if the sale belongs to a customer who currently owes money, `credit_applied` reduces their balance owed first (capped so balance never goes below `0`) and `cash_refunded` is the remainder; for walk-in sales or customers with `0` balance, the full refund is `cash_refunded`. Each return has `kind: "return"`; lines written by a void have `kind: "void"` and a `void_id`. Append-only.
 - `GET /api/v1/sale-returns` & `GET /api/v1/sale-returns/:return_id` — List customer returns newest first (filters `sale_id`, `customer_id`, `product_id`, `from`, `to`; pagination `page`, `limit` default `20`, max `100`) or fetch one (`404` if missing).
-- `POST /api/v1/stock-adjustments` — Record a signed non-zero stock adjustment (`product_id`, signed non-zero integer `quantity`, `reason` in `"damaged" | "lost" | "stocktake"`, optional `adjusted_at`). Snapshots `product.latest_cost` into `unit_cost`, refuses any adjustment that would make stock negative (`409`), and never changes `latest_cost`. Append-only.
+- `POST /api/v1/stock-adjustments` — Record a signed non-zero stock adjustment for an active or inactive product (`product_id`, signed non-zero integer `quantity`, `reason` in `"damaged" | "lost" | "stocktake"`, optional `adjusted_at`). Snapshots `product.latest_cost` into `unit_cost`, refuses any adjustment that would make stock negative (`409`), and never changes `latest_cost`. Append-only.
 - `GET /api/v1/stock-adjustments` & `GET /api/v1/stock-adjustments/:adjustment_id` — List adjustments newest first (filters `product_id`, `from`, `to`; same pagination) or fetch one (`404` if missing).
 
 ### Reports (read-only, integer pesewas)
@@ -210,7 +227,7 @@ All report endpoints are `GET`-only and read one consistent in-memory snapshot w
 - **Revenue & profit definitions:** `net_sales = gross_sales - returns_total - voids_total` (`voids_total` counts sales undone with `POST /sales/:sale_id/void`, kept apart from real customer returns); `cost_of_goods` uses the original `sale_item.unit_cost` snapshot (and subtracts returned quantity × that original `unit_cost`, never current `latest_cost`); `gross_profit = net_sales - cost_of_goods`. _Note: profit is approximate when supplier prices change, because older stock is treated as costing the newest price._
 - **Cash movement definitions:** `net_cash_in = cash_from_sales + customer_payments_received - cash_refunded`; `supplier_payments_made` is reported separately.
 - `GET /api/v1/reports/sales-summary?from=&to=&group_by=day|month` — Period totals and gap-free day/month buckets (max 366-day range; `from` and `to` required).
-- `GET /api/v1/reports/top-products?from=&to=&limit=&sort_by=quantity|revenue|profit` — Ranked products net of returns (`limit` default `10`, max `100`; default `sort_by=quantity`).
+- `GET /api/v1/reports/top-products?from=&to=&page=&limit=&sort_by=quantity|revenue|profit` — Ranked products net of returns, as a paged list (`limit` default `10`, max `100`, so page 1 is the top 10; default `sort_by=quantity`).
 - `GET /api/v1/reports/stock-value` — `{ total_units, total_stock_value, product_count }` over active products using `quantity × latest_cost`.
 - `GET /api/v1/reports/low-stock?page=&limit=` — Paginated active products with `quantity <= low_stock_level`, sorted by `quantity` ascending then `name` (default `20`, max `100`).
 - `GET /api/v1/reports/debts` — `{ suppliers: { total_owed, count }, customers: { total_owed, count } }` summing only positive balances (active or inactive).

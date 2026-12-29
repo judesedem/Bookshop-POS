@@ -76,7 +76,9 @@ export function createStockAdjustmentService(store) {
       }
 
       const product = adjustmentRepository.getProductInDraft(draft, product_id);
-      assertReference(product, 'product_id', 'Product', product_id);
+      // Why: Correcting stock (damage, loss, a stocktake) is not new business, and a discontinued
+      // product can still be on the shelf, so inactive products are allowed (F10).
+      assertReference(product, 'product_id', 'Product', product_id, { requireActive: false });
 
       if (product.quantity + quantity < 0) {
         throw fieldConflict(

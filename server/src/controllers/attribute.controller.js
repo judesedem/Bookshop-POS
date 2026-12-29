@@ -9,7 +9,7 @@
  */
 export function createAttributeController(service) {
   function list(req, res) {
-    return res.status(200).json({ data: service.listAttributes(req.validated.query) });
+    return res.status(200).json(service.listAttributes(req.validated.query));
   }
 
   function getById(req, res) {

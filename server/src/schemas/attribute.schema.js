@@ -2,7 +2,12 @@
 // Attributes ("cover", "length") and values ("thick", "30 cm") are pick lists, so spelling stays the same.
 
 import { z } from 'zod';
-import { createBooleanQuerySchema, createTextSchema } from './common.schema.js';
+import {
+  createBooleanQuerySchema,
+  createTextSchema,
+  paginationQueryShape,
+  searchQuerySchema,
+} from './common.schema.js';
 
 const attributeNameSchema = createTextSchema('name', 50);
 const attributeValueSchema = createTextSchema('value', 50);
@@ -43,5 +48,7 @@ export const attributeValueParamSchema = z.strictObject({
 });
 
 export const listAttributesQuerySchema = z.strictObject({
+  q: searchQuerySchema,
   active: createBooleanQuerySchema('active'),
+  ...paginationQueryShape,
 });

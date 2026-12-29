@@ -9,8 +9,8 @@ import {
   toUtcTimestamp,
 } from '../utils/dates.js';
 import { paginate } from '../utils/pagination.js';
-import { computeCustomerBalanceFromData } from './customerBalance.service.js';
-import { computeSupplierBalanceFromData } from './supplierBalance.service.js';
+import { createCustomerBalanceCalculator } from './customerBalance.service.js';
+import { createSupplierBalanceCalculator } from './supplierBalance.service.js';
 
 /**
  * Create a zeroed metrics object for a sales summary bucket or totals.
@@ -222,7 +222,10 @@ export function computeSalesSummary(snapshot, { from, to, group_by = 'day' }) {
  * @param {{ from: string, to: string, limit?: number, sort_by?: 'quantity' | 'revenue' | 'profit' }} options - Query options.
  * @returns {Array<{ product_id: string, name: string, quantity_sold: number, revenue: number, cost: number, profit: number }>}
  */
-export function computeTopProducts(snapshot, { from, to, limit = 10, sort_by = 'quantity' }) {
+export function computeTopProducts(
+  snapshot,
+  { from, to, page = 1, limit = 10, sort_by = 'quantity' },
+) {
   const fromMs = toUtcTimestamp(from, 'start');
   const toMs = toUtcTimestamp(to, 'end');
 
@@ -304,7 +307,8 @@ export function computeTopProducts(snapshot, { from, to, limit = 10, sort_by = '
     return a.product_id.localeCompare(b.product_id);
   });
 
-  return ranked.slice(0, limit);
+  // Why: Page 1 with the default limit is the classic "top 10"; later pages continue the ranking.
+  return paginate(ranked, { page, limit });
 }
 
 /**
@@ -401,10 +405,11 @@ export function computeDebts(snapshot) {
   let suppliersTotalOwed = 0;
   let suppliersCount = 0;
 
-  // Why: Reuse computeSupplierBalanceFromData so supplier debt is defined in exactly one place.
+  // Why: Reuse the supplier balance calculator so supplier debt is defined in exactly one place.
   // Only positive balances are summed (a negative balance means the supplier owes us credit).
+  const supplierBalanceOf = createSupplierBalanceCalculator(snapshot);
   for (const supplier of snapshot.suppliers) {
-    const balance = computeSupplierBalanceFromData(supplier.supplier_id, snapshot);
+    const balance = supplierBalanceOf(supplier.supplier_id);
     if (balance.balance_owed > 0) {
       suppliersTotalOwed += balance.balance_owed;
       suppliersCount += 1;
@@ -414,10 +419,11 @@ export function computeDebts(snapshot) {
   let customersTotalOwed = 0;
   let customersCount = 0;
 
-  // Why: Reuse computeCustomerBalanceFromData so customer debt is defined in exactly one place,
+  // Why: Reuse the customer balance calculator so customer debt is defined in exactly one place,
   // including inactive customers who still owe money.
+  const customerBalanceOf = createCustomerBalanceCalculator(snapshot);
   for (const customer of snapshot.customers) {
-    const balance = computeCustomerBalanceFromData(customer, snapshot);
+    const balance = customerBalanceOf(customer);
     if (balance.balance_owed > 0) {
       customersTotalOwed += balance.balance_owed;
       customersCount += 1;
@@ -484,7 +490,7 @@ export function computeDashboard(snapshot, todayDate = toUtcDayString(Date.now()
  * @param {import('../store/index.js').store} store - Data store instance.
  * @returns {{
  *   getSalesSummary: (query: { from: string, to: string, group_by: 'day' | 'month' }) => ReturnType<typeof computeSalesSummary>,
- *   getTopProducts: (query: { from: string, to: string, limit: number, sort_by: 'quantity' | 'revenue' | 'profit' }) => ReturnType<typeof computeTopProducts>,
+ *   getTopProducts: (query: { from: string, to: string, page: number, limit: number, sort_by: 'quantity' | 'revenue' | 'profit' }) => ReturnType<typeof computeTopProducts>,
  *   getStockValue: () => ReturnType<typeof computeStockValue>,
  *   getLowStock: (query: { page: number, limit: number }) => ReturnType<typeof computeLowStock>,
  *   getDebts: () => ReturnType<typeof computeDebts>,
