@@ -397,8 +397,8 @@ Every fix landed on `dev` with tests, and CI passed on Node 22.13.0 and the curr
 | F9  | `87e672a` | The root README setup and a "Your first sale" walkthrough were run as written on a fresh copy. `hash-password` asks at a hidden prompt.                                                                                                                                                                                                                                                | `client/` setup, once it exists                                                                                                |
 | F10 | `99e57df` | Every list is `{ data, meta }`, and the balances lists name the debtor. One rule for inactive records: no new business, but settling or reversing is always allowed. The rules are in the Conventions section of `server/README.md` (instead of a separate `docs/api.md`). It also fixes a balance computation found on the way that took 10.5 s at 500 customers and now takes 55 ms. | None                                                                                                                           |
 
-**Housekeeping from section 6, not done yet:**
+**Housekeeping from section 6:** done in the commit after `3023685`.
 
-- `npm audit` still reports the dev-only `cross-spawn` and `minimatch` advisories (`npm audit --omit=dev` is clean).
-- `/api/v1` responses do not send `Cache-Control: no-store`.
-- scrypt still uses N = 2^14.
+- `npm audit` reports 0 vulnerabilities. The dev-only `cross-spawn` and `minimatch` advisories were fixed with `npm audit fix --before=2026-12-22`, so no dependency is newer than a week. All changes are in ESLint tooling.
+- Every `/api/v1` response sends `Cache-Control: no-store`.
+- scrypt uses N = 2^17 (the OWASP minimum). Older hashes still log in, with a startup warning. The dummy check for unknown usernames uses the configured hash's cost (measured: 286 ms for a wrong password, 287 ms for an unknown user). Without that, the old fixed dummy would have answered in 37 ms and given away whether a username exists. A malformed or unreasonable `SHOP_PASSWORD_HASH` now stops the server at startup.

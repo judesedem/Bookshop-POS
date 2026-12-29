@@ -3,7 +3,7 @@
 
 import jwt from 'jsonwebtoken';
 import { AppError } from '../errors/AppError.js';
-import { DUMMY_PASSWORD_HASH, verifyPassword } from '../utils/password.js';
+import { createDummyHash, verifyPassword } from '../utils/password.js';
 
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid username or password';
 
@@ -21,6 +21,9 @@ const INVALID_CREDENTIALS_MESSAGE = 'Invalid username or password';
  * }} Auth service methods.
  */
 export function createAuthService({ jwtSecret, jwtExpiresIn, shopUsername, shopPasswordHash }) {
+  // Why: Built once, with the configured hash's own cost, so an unknown username takes as long.
+  const dummyHash = createDummyHash(shopPasswordHash);
+
   /**
    * Verify shopkeeper credentials and issue a signed HS256 JWT.
    *
@@ -32,8 +35,7 @@ export function createAuthService({ jwtSecret, jwtExpiresIn, shopUsername, shopP
 
     // Why: Always run scrypt even when the username is wrong so an attacker cannot
     // tell whether a username exists by measuring how fast the server replies.
-    const hashToCheck =
-      usernameMatches && shopPasswordHash ? shopPasswordHash : DUMMY_PASSWORD_HASH;
+    const hashToCheck = usernameMatches && shopPasswordHash ? shopPasswordHash : dummyHash;
     const passwordMatches = await verifyPassword(password, hashToCheck);
 
     if (!usernameMatches || !passwordMatches) {

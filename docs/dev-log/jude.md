@@ -574,3 +574,14 @@ How to test it:
   - **One inactive rule:** inactive means no new business (sales, deliveries, new product links), but settling or reversing existing business is always allowed. Supplier returns to an inactive supplier and stock adjustments on an inactive product were refused; both are now allowed. A sale to an inactive customer is still refused, now with the customer's name and the two ways forward (reactivate, or leave the customer empty). The full table is in `server/README.md` → Conventions.
   - The review suggested a separate `docs/api.md`; the conventions went into `server/README.md` instead so the API reference stays in one place.
 - **How to test:** `cd server && npm test && npm run lint && npm run format:check`. New cases are in `tests/consistency.test.js`.
+
+## 2026-12-29 — Review housekeeping: password cost, caching, dev advisories
+
+- **Files changed:** `server/src/utils/password.js`, `server/src/services/auth.service.js`, `server/src/config/env.js`, `server/src/server.js`, `server/src/app.js`, `server/package-lock.json`, `server/tests/password.test.js` (new), `server/README.md`, `docs/reviews/security-usability-review.md`, `docs/dev-log/jude.md`
+- **Decisions and why:**
+  - **scrypt N = 2^17, r = 8, p = 1** (OWASP Password Storage Cheat Sheet minimum): about 0.3 s per login. Node's default 32 MB scrypt memory limit is too small for it, so `maxmem` is set from the parameters; without that every login would fail.
+  - The dummy hash for unknown usernames was fixed at N = 2^14. With the higher cost it would have answered 8× faster and revealed whether a username exists, so it now copies the configured hash's cost (measured 286 vs 287 ms).
+  - Older hashes keep working (the cost is read from the hash) and the server warns at startup. A hash that cannot be parsed, or asks for an unreasonable cost (N above 2^20), now stops the server with a clear message instead of every login failing as "wrong password".
+  - `Cache-Control: no-store` on every `/api/v1` response, set before the rate limiter so `401`, `404` and `429` carry it too.
+  - `npm audit fix` cleared the dev-only `cross-spawn` and `minimatch` advisories. Run without limits, it pulled `minimatch@11.0.30`, published the day before. I redid it with `--before=2026-12-22` so every new dependency is at least a week old (a minimum-release-age guard against compromised fresh releases). All changes are ESLint tooling; nothing shipped changed.
+- **How to test:** `cd server && npm test && npm run lint && npm audit`. If your `.env` hash was made before this change, the server logs a warning: run `npm run hash-password` and replace `SHOP_PASSWORD_HASH`.

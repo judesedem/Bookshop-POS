@@ -3,16 +3,68 @@
 
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 
-const SCRYPT_N = 16384;
-const SCRYPT_R = 8;
-const SCRYPT_P = 1;
+// Why: OWASP's Password Storage Cheat Sheet sets scrypt N=2^17, r=8, p=1 as the minimum. One hash
+// takes about 0.3 s and 128 MB of memory, which is fine for one login at a time.
+export const SCRYPT_PARAMS = Object.freeze({ N: 2 ** 17, r: 8, p: 1 });
 const KEY_LENGTH = 64;
 const SALT_BYTES = 16;
 
-// Why: When a login fails because the username does not exist, we still run scrypt
-// against this dummy hash so an attacker cannot tell valid usernames apart by response time.
-export const DUMMY_PASSWORD_HASH =
-  'scrypt$N=16384,r=8,p=1$00000000000000000000000000000000$' + '0'.repeat(KEY_LENGTH * 2);
+// Why: Stored hashes come from configuration, but a typo such as N=2^30 must not make every
+// login allocate gigabytes, so parameters outside these bounds are treated as invalid.
+const MAX_N = 2 ** 20;
+const MAX_R = 32;
+const MAX_P = 16;
+const HEX_PATTERN = /^[0-9a-f]+$/i;
+
+/**
+ * Build a dummy hash with the same cost as a real one, for logins with an unknown username.
+ *
+ * @param {string} [storedHash] - The configured hash whose cost to copy (current default if invalid).
+ * @returns {string} A well-formed hash that no password matches in practice.
+ */
+export function createDummyHash(storedHash) {
+  // Why: The dummy must cost exactly what the real check costs; otherwise a fast reply would
+  // tell an attacker that the username does not exist.
+  const { N, r, p } = parseStoredHash(storedHash)?.params ?? SCRYPT_PARAMS;
+  return `scrypt$N=${N},r=${r},p=${p}$${'0'.repeat(SALT_BYTES * 2)}$${'0'.repeat(KEY_LENGTH * 2)}`;
+}
+
+export const DUMMY_PASSWORD_HASH = createDummyHash();
+
+/**
+ * Check whether a stored hash is a well-formed scrypt hash within the accepted cost bounds.
+ *
+ * @param {string} storedHash - Stored hash string.
+ * @returns {boolean} True when it can be used for login.
+ */
+export function isValidPasswordHash(storedHash) {
+  return parseStoredHash(storedHash) !== null;
+}
+
+/**
+ * Check whether a stored hash uses a lower cost than the current default and should be regenerated.
+ *
+ * @param {string} storedHash - Stored hash string.
+ * @returns {boolean} True when any of N, r or p is below the current default.
+ */
+export function needsRehash(storedHash) {
+  const parsed = parseStoredHash(storedHash);
+  if (!parsed) {
+    return false;
+  }
+  const { N, r, p } = parsed.params;
+  return N < SCRYPT_PARAMS.N || r < SCRYPT_PARAMS.r || p < SCRYPT_PARAMS.p;
+}
+
+/**
+ * Check that a number is a power of two greater than 1 (scrypt's rule for N).
+ *
+ * @param {number} value - Candidate N.
+ * @returns {boolean} True for 2, 4, 8, ...
+ */
+function isPowerOfTwo(value) {
+  return Number.isSafeInteger(value) && value > 1 && Number.isInteger(Math.log2(value));
+}
 
 /**
  * Derive a scrypt key asynchronously so hashing does not block the Node.js event loop.
@@ -24,7 +76,10 @@ export const DUMMY_PASSWORD_HASH =
  */
 function deriveKey(password, saltHex, params) {
   return new Promise((resolve, reject) => {
-    scrypt(password, saltHex, KEY_LENGTH, params, (err, derivedKey) => {
+    // Why: Node's default scrypt memory limit is 32 MB, below the 128 * N * r bytes that
+    // N=2^17, r=8 needs, so the limit is raised to fit the parameters (with headroom).
+    const options = { ...params, maxmem: 256 * params.N * params.r };
+    scrypt(password, saltHex, KEY_LENGTH, options, (err, derivedKey) => {
       if (err) {
         reject(err);
         return;
@@ -46,7 +101,7 @@ export async function hashPassword(password) {
   }
 
   const saltHex = randomBytes(SALT_BYTES).toString('hex');
-  const params = { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P };
+  const params = { ...SCRYPT_PARAMS };
   const derivedKey = await deriveKey(password, saltHex, params);
 
   return `scrypt$N=${params.N},r=${params.r},p=${params.p}$${saltHex}$${derivedKey.toString('hex')}`;
@@ -76,12 +131,18 @@ function parseStoredHash(storedHash) {
     }),
   );
 
+  const { N, r, p } = paramEntries;
   if (
-    !Number.isInteger(paramEntries.N) ||
-    !Number.isInteger(paramEntries.r) ||
-    !Number.isInteger(paramEntries.p) ||
-    !saltHex ||
-    !hashHex ||
+    !isPowerOfTwo(N) ||
+    N > MAX_N ||
+    !Number.isInteger(r) ||
+    r < 1 ||
+    r > MAX_R ||
+    !Number.isInteger(p) ||
+    p < 1 ||
+    p > MAX_P ||
+    !HEX_PATTERN.test(saltHex ?? '') ||
+    !HEX_PATTERN.test(hashHex ?? '') ||
     hashHex.length % 2 !== 0
   ) {
     return null;

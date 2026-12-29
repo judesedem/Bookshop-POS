@@ -1,6 +1,8 @@
 // Purpose: Load and validate authentication, CORS, rate-limit, and proxy settings from env vars.
 // Fails fast at startup if required security settings are missing or invalid.
 
+import { isValidPasswordHash, needsRehash } from '../utils/password.js';
+
 const MIN_JWT_SECRET_LENGTH = 32;
 const DEFAULT_JWT_EXPIRES_IN = '8h';
 const DEFAULT_CORS_ORIGIN = 'http://localhost:5173';
@@ -180,6 +182,14 @@ export function loadConfig(overrides = {}) {
     }
   }
 
+  // Why: A hash that cannot be parsed would make every login fail with "Invalid username or
+  // password", which looks like a wrong password. Say what is wrong at startup instead.
+  if (shopPasswordHash.trim() && !isValidPasswordHash(shopPasswordHash.trim())) {
+    throw new Error(
+      'SHOP_PASSWORD_HASH is not a valid scrypt hash. Generate a new one with "npm run hash-password".',
+    );
+  }
+
   const corsOrigins = overrides.corsOrigins ?? parseCorsOrigins(rawCorsOrigin);
   const rateLimitMax = parsePositiveInt(
     overrides.rateLimitMax ?? process.env.RATE_LIMIT_MAX,
@@ -205,6 +215,8 @@ export function loadConfig(overrides = {}) {
     jwtExpiresIn,
     shopUsername,
     shopPasswordHash,
+    // Why: An older, cheaper hash still logs in; the server only warns so the owner can upgrade.
+    passwordHashNeedsRehash: needsRehash(shopPasswordHash.trim()),
     corsOrigins,
     rateLimitMax,
     loginRateLimitMax,

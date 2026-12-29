@@ -110,6 +110,13 @@ export async function startServer() {
   // fails loudly on a corrupted file and never serves requests before data is ready.
   await store.init();
 
+  if (config.passwordHashNeedsRehash) {
+    // Why: Never log the hash itself; say only what to do.
+    logger.warn(
+      'SHOP_PASSWORD_HASH uses an older, weaker scrypt cost. Run "npm run hash-password" and replace it in .env.',
+    );
+  }
+
   const app = createApp({ config });
   const server = app.listen(port, () => {
     logger.info({ port, data_file: store.getFilePath() }, 'Bookshop POS server listening');
