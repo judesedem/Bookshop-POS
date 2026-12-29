@@ -4,7 +4,7 @@
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { createJsonStore } from '../src/store/index.js';
+import { createStore } from '../src/store/index.js';
 import { createTestApp } from './helpers/testApp.js';
 
 describe('Stage 4: /api/v1/brands', () => {
@@ -180,7 +180,7 @@ describe('Stage 4: /api/v1/brands', () => {
     expect(created.status).toBe(201);
 
     // Re-init a brand-new store instance pointing at the same file on disk.
-    const reloadedStore = createJsonStore({ filePath: dataFile });
+    const reloadedStore = createStore({ filePath: dataFile });
     await reloadedStore.init();
     const reloadedApp = createApp({ store: reloadedStore, config });
 
@@ -189,6 +189,7 @@ describe('Stage 4: /api/v1/brands', () => {
       .set(authHeader);
     expect(fetched.status).toBe(200);
     expect(fetched.body).toEqual({ data: created.body.data });
+    await reloadedStore.close();
   });
 
   it('only one of two simultaneous POSTs with the same name succeeds', async () => {

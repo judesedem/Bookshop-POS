@@ -12,6 +12,7 @@
     "format:check": "prettier --check .",
     "seed": "node --env-file-if-exists=.env scripts/seed/index.js",
     "backup": "node --env-file-if-exists=.env scripts/backup.js",
+    "migrate-to-sqlite": "node --env-file-if-exists=.env scripts/migrate-to-sqlite.js",
     "hash-password": "node scripts/hash-password.js",
     "bench": "node scripts/benchmark.js",
     "openapi": "node scripts/generate-openapi.js",
@@ -32,6 +33,7 @@
   },
   "dependencies": {
     "async-mutex": "^0.5.0",
+    "better-sqlite3": "^13.2.0",
     "cors": "^2.8.5",
     "express": "^5.0.0",
     "express-rate-limit": "^8.7.5",

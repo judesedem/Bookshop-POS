@@ -60,8 +60,14 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
-      - name: Run tests
+      - name: Run tests (SQLite store, the default)
         run: npm test
+
+      - name: Run tests (JSON store)
+        # Why: DATA_FILE ending in .json still selects the JSON store, so it must keep passing too.
+        run: npm test
+        env:
+          TEST_STORE: json
 
       - name: Audit runtime dependencies
         # Why: --omit=dev checks only packages shipped to production and fails only on high/critical issues.

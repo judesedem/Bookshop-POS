@@ -1,13 +1,13 @@
-// Purpose: Measure how the JSON store and the busiest endpoints scale with years of shop data.
-// Builds a synthetic database in a fresh temporary folder (never DATA_FILE or data/db.json),
-// then times one sale, the sales list and the dashboard. Usage: npm run bench [-- <sales>].
+// Purpose: Measure how both stores (SQLite and JSON) and the busiest endpoints scale with years of shop data.
+// Builds a synthetic database in a fresh temporary folder (never DATA_FILE or anything in data/),
+// then times a server start, one sale, the sales list and the dashboard. Usage: npm run bench [-- <sales>].
 
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createReportService } from '../src/services/report.service.js';
 import { createSaleService } from '../src/services/sale.service.js';
-import { createJsonStore } from '../src/store/index.js';
+import { createStore } from '../src/store/index.js';
 import { generateId } from '../src/utils/id.js';
 
 const DEFAULT_SALES = 100_000;
@@ -32,15 +32,34 @@ async function medianMs(fn) {
 }
 
 /**
- * Build the synthetic database and print the timings.
+ * Total size of a data file and the WAL files SQLite keeps next to it.
+ *
+ * @param {string} filePath - Data file.
+ * @returns {Promise<number>} Bytes.
+ */
+async function sizeOnDisk(filePath) {
+  let total = 0;
+  for (const suffix of ['', '-wal', '-shm']) {
+    total += await fs.stat(`${filePath}${suffix}`).then(
+      (stat) => stat.size,
+      () => 0,
+    );
+  }
+  return total;
+}
+
+/**
+ * Build the synthetic database on one store and print the timings.
  *
  * @param {number} saleCount - Number of two-line sales to generate.
+ * @param {'sqlite' | 'json'} driver - Which store to measure.
  * @returns {Promise<void>}
  */
-async function main(saleCount) {
+async function main(saleCount, driver) {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bookshop-pos-bench-'));
+  const filePath = path.join(tempDir, driver === 'json' ? 'db.json' : 'bookshop.db');
   try {
-    const store = createJsonStore({ filePath: path.join(tempDir, 'db.json') });
+    let store = createStore({ filePath });
     await store.init();
 
     const products = Array.from({ length: PRODUCT_COUNT }, (_, index) => ({
@@ -83,7 +102,13 @@ async function main(saleCount) {
       draft.counters.bill_no = saleCount;
     });
 
-    const { size } = await fs.stat(store.getFilePath());
+    // Why: Reopen to time a server start, which loads every record into memory.
+    await store.close();
+    store = createStore({ filePath });
+    const startedAt = performance.now();
+    await store.init();
+    const startupMs = Math.round(performance.now() - startedAt);
+
     const sales = createSaleService(store);
     const reports = createReportService(store);
     const rows = {
@@ -96,7 +121,13 @@ async function main(saleCount) {
       'GET /reports/dashboard': await medianMs(() => reports.getDashboard()),
     };
 
-    console.log(`${saleCount} sales, file ${(size / 1e6).toFixed(1)} MB, median of ${RUNS} runs:`);
+    const size = await sizeOnDisk(filePath);
+    await store.close();
+
+    console.log(
+      `${driver}: ${saleCount} sales, ${(size / 1e6).toFixed(1)} MB on disk, median of ${RUNS} runs:`,
+    );
+    console.log(`  ${'server start (load)'.padEnd(24)} ${String(startupMs).padStart(5)} ms`);
     for (const [label, ms] of Object.entries(rows)) {
       console.log(`  ${label.padEnd(24)} ${String(ms).padStart(5)} ms`);
     }
@@ -106,4 +137,8 @@ async function main(saleCount) {
 }
 
 const requested = Number.parseInt(process.argv[2] ?? '', 10);
-await main(Number.isSafeInteger(requested) && requested > 0 ? requested : DEFAULT_SALES);
+const saleCount = Number.isSafeInteger(requested) && requested > 0 ? requested : DEFAULT_SALES;
+// Why: Measure both stores on the same data, so the numbers can be compared directly.
+for (const driver of ['sqlite', 'json']) {
+  await main(saleCount, driver);
+}

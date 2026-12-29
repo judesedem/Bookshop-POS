@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config/env.js';
-import { createJsonStore } from '../../src/store/index.js';
+import { createStore } from '../../src/store/index.js';
 import { hashPassword } from '../../src/utils/password.js';
 import { checkResponses } from './contract.js';
 
@@ -46,7 +46,7 @@ function getTestPasswordHash() {
  * }} [options={}] - Optional config, rate-limit, or logger overrides for specific tests.
  * @returns {Promise<{
  *   app: import('express').Express,
- *   store: ReturnType<typeof createJsonStore>,
+ *   store: ReturnType<typeof createStore>,
  *   dataFile: string,
  *   cleanup: () => Promise<void>,
  *   authHeader: { Authorization: string },
@@ -57,10 +57,15 @@ function getTestPasswordHash() {
  */
 export async function createTestApp(options = {}) {
   // Why: Each test gets its own OS temp folder so tests never interfere with each other
-  // and never touch the real server/data/db.json file.
+  // and never touch the real data file in server/data/.
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bookshop-pos-test-'));
-  const dataFile = path.join(tempDir, 'db.json');
-  const store = createJsonStore({ filePath: dataFile });
+  // Why: The suite runs on SQLite, the default store. TEST_STORE=json runs it on the JSON store
+  // instead (CI runs both), so the two drivers can never behave differently unnoticed.
+  const dataFile = path.join(
+    tempDir,
+    process.env.TEST_STORE === 'json' ? 'db.json' : 'bookshop.db',
+  );
+  const store = createStore({ filePath: dataFile });
   await store.init();
 
   const shopPasswordHash = await getTestPasswordHash();
@@ -101,6 +106,7 @@ export async function createTestApp(options = {}) {
    * @returns {Promise<void>}
    */
   async function cleanup() {
+    await store.close();
     await fs.rm(tempDir, { recursive: true, force: true });
   }
 

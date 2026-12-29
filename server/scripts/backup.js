@@ -1,13 +1,16 @@
-// Purpose: Create a validated, timestamped backup of the JSON data file in server/backups/.
+// Purpose: Create a validated, timestamped backup of the data file (SQLite or JSON) in server/backups/.
 // Keeps only the newest 14 backups in server/backups/ and never prints any shop data contents.
+// A SQLite database is copied with VACUUM INTO, which is safe while the server is running.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { store } from '../src/store/index.js';
+import Database from 'better-sqlite3';
+import { isJsonDataFile, store } from '../src/store/index.js';
+import { SCHEMA_VERSION } from '../src/store/sqliteStore.js';
 
 export const DEFAULT_KEEP_COUNT = 14;
-export const BACKUP_FILE_PATTERN = /^db-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.json$/;
+export const BACKUP_FILE_PATTERN = /^db-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.(json|db)$/;
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_BACKUP_DIR = path.resolve(SCRIPT_DIR, '..', 'backups');
@@ -26,9 +29,10 @@ function pad2(value) {
  * Build a filesystem-safe UTC backup filename with no colons (e.g. db-2026-12-02T10-15-00Z.json).
  *
  * @param {Date} [date=new Date()] - Timestamp to encode in UTC.
+ * @param {'json' | 'db'} [extension='json'] - "db" for a SQLite backup.
  * @returns {string} Backup filename.
  */
-export function buildBackupFilename(date = new Date()) {
+export function buildBackupFilename(date = new Date(), extension = 'json') {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
     throw new Error('Invalid date provided for backup filename.');
   }
@@ -40,7 +44,40 @@ export function buildBackupFilename(date = new Date()) {
   const minutes = pad2(date.getUTCMinutes());
   const seconds = pad2(date.getUTCSeconds());
 
-  return `db-${year}-${month}-${day}T${hours}-${minutes}-${seconds}Z.json`;
+  return `db-${year}-${month}-${day}T${hours}-${minutes}-${seconds}Z.${extension}`;
+}
+
+/**
+ * Copy a SQLite database to a new file and check the copy.
+ *
+ * Why: Copying the file bytes of a live database can miss writes still in its WAL file. VACUUM INTO
+ * writes one consistent, compacted file while the server keeps running.
+ *
+ * @param {string} sourcePath - Live database.
+ * @param {string} backupPath - New file; must not exist.
+ * @returns {void}
+ */
+function backupSqlite(sourcePath, backupPath) {
+  const source = new Database(sourcePath, { readonly: true, fileMustExist: true });
+  try {
+    source.prepare('VACUUM INTO ?').run(backupPath);
+  } finally {
+    source.close();
+  }
+
+  const copy = new Database(backupPath, { readonly: true, fileMustExist: true });
+  try {
+    const integrity = copy.pragma('integrity_check', { simple: true });
+    if (integrity !== 'ok') {
+      throw new Error(`the copy failed SQLite's integrity check (${integrity}).`);
+    }
+    const version = copy.pragma('user_version', { simple: true });
+    if (version !== SCHEMA_VERSION) {
+      throw new Error(`the copy has schema ${version}, expected ${SCHEMA_VERSION}.`);
+    }
+  } finally {
+    copy.close();
+  }
 }
 
 /**
@@ -88,20 +125,27 @@ export function runBackup(options = {}) {
 
   fs.mkdirSync(backupDir, { recursive: true });
 
-  const backupFilename = buildBackupFilename(now);
+  const isJson = isJsonDataFile(sourcePath);
+  const backupFilename = buildBackupFilename(now, isJson ? 'json' : 'db');
   const backupPath = path.join(backupDir, backupFilename);
 
-  fs.copyFileSync(sourcePath, backupPath);
-
-  // Why: Parse the copied file before reporting success so a truncated or corrupt backup is never kept.
+  // Why: Check the backup before reporting success so a truncated or corrupt backup is never kept.
   try {
-    const raw = fs.readFileSync(backupPath, 'utf8');
-    JSON.parse(raw);
+    if (isJson) {
+      fs.copyFileSync(sourcePath, backupPath);
+      try {
+        JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+      } catch (parseError) {
+        throw new Error('copied file is not valid JSON.', { cause: parseError });
+      }
+    } else {
+      backupSqlite(sourcePath, backupPath);
+    }
   } catch (err) {
     if (fs.existsSync(backupPath)) {
       fs.unlinkSync(backupPath);
     }
-    throw new Error('Backup verification failed: copied file is not valid JSON.', { cause: err });
+    throw new Error(`Backup verification failed: ${err.message}`, { cause: err });
   }
 
   const existingEntries = fs.readdirSync(backupDir);

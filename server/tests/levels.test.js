@@ -5,7 +5,7 @@
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { createJsonStore } from '../src/store/index.js';
+import { createStore } from '../src/store/index.js';
 import { createTestApp } from './helpers/testApp.js';
 
 const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -202,12 +202,13 @@ describe('/api/v1/levels', () => {
     ]);
     expect([a.status, b.status].sort()).toEqual([201, 409]);
 
-    const reloadedStore = createJsonStore({ filePath: dataFile });
+    const reloadedStore = createStore({ filePath: dataFile });
     await reloadedStore.init();
     const reloadedApp = createApp({ store: reloadedStore, config });
 
     const list = await request(reloadedApp).get('/api/v1/levels').set(authHeader);
     expect(list.status).toBe(200);
     expect(list.body.data).toHaveLength(1);
+    await reloadedStore.close();
   });
 });

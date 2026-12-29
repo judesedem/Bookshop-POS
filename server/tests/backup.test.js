@@ -4,8 +4,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildBackupFilename, runBackup, selectBackupsToDelete } from '../scripts/backup.js';
+import { createSqliteStore } from '../src/store/sqliteStore.js';
 
 const tempDirs = [];
 
@@ -108,6 +110,39 @@ describe('scripts/backup', () => {
       ).toThrow(/not valid JSON/i);
 
       expect(fs.readdirSync(backupDir)).toEqual([]);
+    });
+
+    it('backs up a SQLite database while it is open, and the copy holds every record', async () => {
+      const dir = makeTempDir();
+      const sourcePath = path.join(dir, 'bookshop.db');
+      const backupDir = path.join(dir, 'backups');
+      const store = createSqliteStore({ filePath: sourcePath });
+      await store.init();
+      await store.transaction((draft) => {
+        draft.supplier.push({ supplier_id: 's1', name: 'Accra Books', phone: null, active: true });
+        draft.counters.bill_no = 3;
+      });
+
+      // Why: The store stays open, as it would with the server running; the last write may still
+      // be only in the WAL file, which a plain file copy would miss.
+      const result = runBackup({
+        sourcePath,
+        backupDir,
+        now: new Date('2026-12-02T10:15:00.000Z'),
+      });
+      await store.close();
+
+      expect(path.basename(result.backupPath)).toBe('db-2026-12-02T10-15-00Z.db');
+      const copy = new Database(result.backupPath, { readonly: true });
+      expect(copy.pragma('integrity_check', { simple: true })).toBe('ok');
+      expect(copy.prepare('SELECT key FROM supplier').all()).toEqual([{ key: 's1' }]);
+      expect(copy.prepare('SELECT value FROM counters').get()).toEqual({ value: 3 });
+      copy.close();
+    });
+
+    it('prunes SQLite backups with the same rule as JSON backups', () => {
+      const names = ['db-2026-11-01T00-00-00Z.db', 'db-2026-11-02T00-00-00Z.db', 'other.db'];
+      expect(selectBackupsToDelete(names, 1)).toEqual(['db-2026-11-01T00-00-00Z.db']);
     });
   });
 });

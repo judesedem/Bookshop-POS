@@ -74,9 +74,9 @@ function registerShutdownHandlers(server) {
 
     try {
       // Why: Close the HTTP server first so no new requests can start new transactions,
-      // then wait for any already-running store transaction to finish writing safely.
+      // then wait for any already-running store transaction to finish and close the database.
       await closeHttpServer(server);
-      await store.waitForIdle();
+      await store.close();
       logger.info('Server shut down cleanly');
       process.exit(0);
     } catch (err) {

@@ -67,8 +67,9 @@ To browse products instead of scanning, use `GET /api/v1/products?q=math` (searc
 - `npm run format` — Format files with Prettier.
 - `npm run format:check` — Verify formatting without changing files (used in CI).
 - `npm run seed` — Populate sample data through the real services: brands, levels, attributes, two suppliers, two customers, five products and one opening-stock delivery per supplier (refuses if data already exists unless you pass `npm run seed -- --force`, which skips records that already exist).
-- `npm run bench` — Build a synthetic database (default 100,000 two-line sales, about three years of a busy shop; pass a count with `npm run bench -- 20000`) in a temporary folder and print the median time of one sale, the sales list and the dashboard. Never touches `DATA_FILE`.
-- `npm run backup` — Copy the active data file (`DATA_FILE`, default `data/db.json`) to a validated, timestamped file in `server/backups/` and keep only the newest 14 backups.
+- `npm run bench` — Build a synthetic database (default 100,000 two-line sales, about three years of a busy shop; pass a count with `npm run bench -- 20000`) in a temporary folder, on both the SQLite and the JSON store, and print a server start and the median time of one sale, the sales list and the dashboard. Never touches `DATA_FILE`.
+- `npm run backup` — Copy the active data file (`DATA_FILE`, default `data/bookshop.db`) to a checked, timestamped file in `server/backups/` and keep only the newest 14 backups. Safe while the server is running.
+- `npm run migrate-to-sqlite` — Copy every record from `data/db.json` into a new `data/bookshop.db` and check each one (other paths: `-- --from <file.json> --to <file.db>`). Stop the server first. The JSON file is never changed; an existing database is never overwritten. See "Moving from the JSON file to SQLite".
 - `npm run openapi` — Write `docs/openapi.json` from the code (`src/openapi/`). Run it after any change to an endpoint, its request schema or its response, and commit the result; `npm test` fails while the committed file is stale. `npm run openapi:check` only checks.
 - `npm run hash-password` — Ask for a password at a hidden prompt (twice, at least 8 characters) and print its `scrypt` hash for `SHOP_PASSWORD_HASH`. Piped input also works (`printf '%s' "$PW" | npm run hash-password --silent`). A password given as an argument still works, but it is saved in shell history.
 
@@ -253,7 +254,7 @@ curl -i "http://localhost:3000/api/v1/reports/sales-summary?from=2026-11-01&to=2
 ## Environment variables
 
 - `PORT`: the port that the Express app listens on. Default value is `3000`.
-- `DATA_FILE`: path to the JSON data file. Default value is `data/db.json` (git-ignored).
+- `DATA_FILE`: path to the data file; the extension picks the store. Default `data/bookshop.db` (SQLite). A path ending in `.json` uses the older JSON file store. `data/` is git-ignored.
 - `JWT_SECRET`: signing secret for JWT tokens (required in non-test runs, at least 32 characters; production refuses placeholder or publicly known values). Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
 - `JWT_EXPIRES_IN`: JWT token lifetime. Default value is `8h`.
 - `SHOP_USERNAME`: username for the single shopkeeper account.
@@ -279,12 +280,13 @@ curl -i "http://localhost:3000/api/v1/reports/sales-summary?from=2026-11-01&to=2
 
 - **Client-side token storage:** The JWT is kept on the client, so protecting the front end against XSS and keeping `JWT_EXPIRES_IN` short are important.
 - **Logout does not revoke tokens:** There is no server-side token blocklist; logging out simply deletes the token in the front end, so a stolen token remains valid until it expires.
-- **JSON data file backups:** Storage is a single local JSON file (`data/db.json`); back it up regularly because there is no built-in replication or point-in-time recovery.
+- **Local storage:** All data is in one SQLite file on the shop machine (`data/bookshop.db`), with no replication. Run `npm run backup` daily and copy `server/backups/` off the machine.
+- **One server per data file:** The server keeps the records in memory and is the only writer. Never run two servers on the same `DATA_FILE`, and never edit the database with another tool while the server runs.
 - **HTTPS required in deployment:** Always deploy behind HTTPS so passwords and Bearer tokens are never sent in plain text over the network.
 
 ## Backup & restore
 
-The server stores all shop data in one JSON file (`DATA_FILE`, default `server/data/db.json`).
+The server stores all shop data in one SQLite database (`DATA_FILE`, default `server/data/bookshop.db`). SQLite also keeps `bookshop.db-wal` and `bookshop.db-shm` next to it while the server runs; they are part of the database, so never delete or copy them by hand while it is running.
 
 **Create a backup:**
 
@@ -293,16 +295,32 @@ cd server
 npm run backup
 ```
 
-This copies the active data file to `server/backups/db-YYYY-MM-DDTHH-MM-SSZ.json`, verifies that the copy parses as valid JSON, and keeps only the newest 14 backups (older backups inside `server/backups/` are deleted automatically). `server/backups/` is git-ignored.
+This writes a consistent copy of the database to `server/backups/db-YYYY-MM-DDTHH-MM-SSZ.db` with SQLite's `VACUUM INTO`, which is safe while the server is running (copying the file itself is not: it can miss the latest writes). The copy must pass SQLite's integrity check, or it is deleted and the command fails. Only the newest 14 backups are kept; older ones in `server/backups/` are deleted automatically. With a `.json` `DATA_FILE`, the file is copied and must parse as JSON. `server/backups/` is git-ignored.
 
 **Restore from a backup:**
 
-1. Stop the running server so no writes happen during restore.
-2. Copy the chosen backup file over `server/data/db.json` (or your configured `DATA_FILE` path):
+1. Stop the running server, so nothing writes during the restore.
+2. Delete the old database's `-wal` and `-shm` files. **Do not skip this:** SQLite would apply what is left in them to the restored file.
    ```bash
-   cp server/backups/db-2026-12-02T10-15-00Z.json server/data/db.json
+   rm -f server/data/bookshop.db-wal server/data/bookshop.db-shm
    ```
-3. Start the server again (`npm start` or `npm run dev`).
+3. Copy the chosen backup over the database (or your configured `DATA_FILE` path):
+   ```bash
+   cp server/backups/db-2026-12-02T10-15-00Z.db server/data/bookshop.db
+   ```
+4. Start the server again (`npm start` or `npm run dev`).
+
+For a JSON data file, skip step 2 and copy the `.json` backup over the `.json` file.
+
+### Moving from the JSON file to SQLite
+
+Until December 2026 the data lived in `data/db.json`. If the server finds that file but no database, it refuses to start and says what to do, so the shop never starts with what looks like an empty database.
+
+1. Stop the server, then run `npm run backup` for a last JSON backup.
+2. Run `npm run migrate-to-sqlite`. It copies every record into `data/bookshop.db`, reopens the new database and compares every record with the JSON file, and only then puts the database in place. It prints a count per collection.
+3. If `.env` has `DATA_FILE=data/db.json` (older copies of `.env.example` did), change it to `DATA_FILE=data/bookshop.db` or delete the line.
+4. Start the server. Bill numbers, balances and stock continue exactly where they were.
+5. Keep `data/db.json` as a backup. To go back, set `DATA_FILE=data/db.json` again: the JSON store still works, but it will not see anything recorded in SQLite since the move.
 
 ## Notes
 

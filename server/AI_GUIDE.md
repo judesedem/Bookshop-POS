@@ -31,7 +31,7 @@ Requests flow strictly in one direction:
 - `src/controllers/` — Thin HTTP handlers: read `req.validated.*`, call the service, send `{ data }`.
 - `src/routes/` — Express routers attaching `validate()` middleware; `index.js` mounts all `/api/v1` routers.
 - `src/openapi/` — The API contract: `responses.js` (Zod schemas for every response body), `operations.js` (one entry per route, reusing the request schemas) and `document.js` (builds `docs/openapi.json`). `tests/helpers/contract.js` checks every response in the test suite against it.
-- `src/store/` — Single-file JSON store (`init`, `read`, `transaction`, `waitForIdle`).
+- `src/store/` — The data store (`init`, `read`, `transaction`, `waitForIdle`, `close`). `createStore()` in `index.js` picks SQLite (`sqliteStore.js`, the default) or the older JSON file (`jsonStore.js`) from the `DATA_FILE` extension; both share `state.js` and behave the same. Repositories never know which one runs.
 - `tests/` — Vitest + Supertest tests (`tests/helpers/testApp.js` provides `createTestApp()`).
 - `scripts/seed/` — Modular sample data scripts run by `npm run seed`.
 
@@ -56,6 +56,7 @@ Requests flow strictly in one direction:
 - For a simple collection keyed by one ID, build the repository with `createCollectionRepository()` (`src/repositories/collection.repository.js`) instead of copying the brand repository. Use `createTextSchema()`, `phoneSchema`, `paginationQueryShape` and `searchQuerySchema` from `src/schemas/common.schema.js`, and `compareNames()` / `matchesNameOrPhone()` from `src/services/masterData.js`, so every list cleans, compares, sorts and searches text the same way.
 - **Never** read with `store.read()` and then write in a separate step (two requests could race).
 - Stored records are **frozen**. Inside a transaction, add records with `push`, and change one by **replacing** it (`records[index] = { ...records[index], quantity: 5 }`); writing to a property of a stored record throws a `TypeError` and rolls the transaction back. Arrays from `store.read()` are fresh copies you may sort or filter, but their records are frozen too. Only touch the collections you need: an untouched collection is not copied or serialized again, which keeps writes fast as data grows.
+- **New collection?** Add it to `COLLECTION_NAMES` in `src/store/state.js` **and** its primary key to `RECORD_KEYS` in `src/store/sqliteStore.js`, then bump `SCHEMA_VERSION` and add the upgrade step to `migrate()` there (create the new table). Every record must carry its key fields: the SQLite store refuses a record with no key or a duplicate key.
 - **Never** call `store.transaction()` inside another `store.transaction()` — `async-mutex` is not re-entrant and will deadlock.
 - Return only plain JSON data from transactions (no class instances, functions, or `undefined` fields).
 - Money is always **integer pesewas** (GH₵12.50 = `1250`), never floats.

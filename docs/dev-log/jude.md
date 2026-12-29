@@ -665,3 +665,20 @@ How to test it:
   - Removed `customerBalanceItemSchema` and `supplierBalanceItemSchema`: nothing used them (left over from F10), and `responses.js` now defines those shapes.
   - Checked with outside tools: `@redocly/cli lint` (recommended rules) passes with one warning, no `info.license`, because the repo has no license yet. `openapi-typescript` 7.13 generates types for every operation, ready for the client.
 - **How to test:** `cd server && npm test && npm run lint && npm run format:check && npm run openapi:check`.
+
+## 2026-12-29 — SQLite storage
+
+- **Files changed:** `server/src/store/` (new `state.js` and `sqliteStore.js`; `index.js` rewritten; `jsonStore.js` now imports the shared helpers and has `close()`), `server/scripts/migrate-to-sqlite.js` (new), `server/scripts/backup.js`, `server/scripts/benchmark.js`, `server/src/server.js`, `server/tests/sqliteStore.test.js` and `server/tests/migrateToSqlite.test.js` (new), `server/tests/backup.test.js`, `server/tests/helpers/testApp.js`, `server/tests/{brands,levels}.test.js`, `server/package.json`, `server/package-lock.json`, `server/.env.example`, `.github/workflows/ci.yml`, `docs/decisions/0001-sqlite-storage.md` (new), `docs/data-model.md`, `server/README.md`, `server/AI_GUIDE.md`, `README.md`, `docs/dev-log/jude.md`
+- **Why:** the JSON store rewrote the whole file on every write, so each sale got slower as the shop's history grew (170 ms at 100,000 sales). The full reasoning, the options and the numbers are in `docs/decisions/0001-sqlite-storage.md`.
+- **Decisions and why:**
+  - **Same store API, so nothing above it changed.** No repository, service, route or API response changed, and the OpenAPI document is unchanged. SQLite keeps one row per record and writes only the rows a transaction changed.
+  - **The database checks what it can:** unique indexes on bill numbers, barcodes, one void per sale and every `Idempotency-Key`; `STRICT` tables; `json_valid`. Each store transaction is one SQLite transaction, and memory is updated only after `COMMIT`, so a failed write leaves disk and memory as they were (tested).
+  - **Durability:** WAL mode with `synchronous=FULL`, the SQLite setting for "a committed sale survives a power cut".
+  - **Both stores stay tested.** The whole suite runs on SQLite, and CI runs it a second time with `TEST_STORE=json`. A `.json` `DATA_FILE` still selects the JSON store, so going back is one setting.
+  - **Safe upgrade:** the server refuses to start next to an unmigrated `data/db.json` rather than open an empty database that would look like lost data. `npm run migrate-to-sqlite` builds the database under a temporary name, compares every record with the JSON file, and only then puts it in place. It never changes the JSON file and never overwrites a database. A test runs a working shop on JSON, migrates it, and checks that seven endpoints answer identically, that an old `Idempotency-Key` still replays and that bill numbers continue.
+  - **Backups while running:** `VACUUM INTO` plus `PRAGMA integrity_check`. Copying the file itself can miss writes still in the WAL file.
+  - `better-sqlite3` 13.2.0 (bundles SQLite 3.54.1), installed with `--before=2026-12-22`. `npm audit`: 0 vulnerabilities. Node's built-in `node:sqlite` is still experimental in Node 22.
+  - **Measured** (`npm run bench`, 100,000 sales): sale 170 → 46 ms; sales list 33 → 42 ms and dashboard 170 → 191 ms (reads, unchanged within noise); server start 346 → 481 ms; 55 → 113 MB on disk.
+  - **Still open:** confirm the storage choice with the lecturer (data model, "Open items").
+- **How to test:** `cd server && npm test && TEST_STORE=json npm test && npm run lint && npm run format:check && npm run openapi:check && npm run bench`.
+- **Upgrading an existing install:** see "Moving from the JSON file to SQLite" in `server/README.md`.

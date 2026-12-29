@@ -18,12 +18,12 @@ Small book shops track stock, supplier debts and daily sales in paper notebooks.
 ## Tech stack
 
 - **Front end:** React, HTML, CSS, JavaScript
-- **Back end:** Node.js, Express, JSON file storage
+- **Back end:** Node.js, Express, SQLite (`better-sqlite3`)
 
 ## Project structure
 
 ```
-server/   Node/Express API and JSON data store (working, see server/README.md)
+server/   Node/Express API and SQLite data store (working, see server/README.md)
 docs/     Data model, OpenAPI contract (openapi.json), wireframes, developer logs
 client/   React front end (not started yet; this folder does not exist)
 ```
