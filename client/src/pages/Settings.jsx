@@ -5,7 +5,7 @@ import {
   Check,
   Eye,
   EyeOff,
-  LogOut,
+  LogOut as LogOutIcon,
   Monitor,
   Moon,
   Pencil,
@@ -18,6 +18,7 @@ import {
 import { useState } from 'react';
 import { api } from '../api/client.js';
 import { listAll } from '../api/shop.js';
+import { LogOut } from '../components/LogOut.jsx';
 import { ReceiptView } from '../components/ReceiptView.jsx';
 import {
   Alert,
@@ -120,14 +121,18 @@ function ShopSection() {
 }
 
 function AccountSection() {
-  const { settings, logOut } = useApp();
+  const { settings } = useApp();
   return (
     <Card title="Account" actions={<User size={18} className="muted" aria-hidden />}>
       <div className="form-stack">
         <KeyValue label="Logged in as" value={settings.cashier_name} />
-        <Button variant="secondary" icon={LogOut} onClick={logOut}>
-          Log out
-        </Button>
+        <LogOut>
+          {(requestLogOut) => (
+            <Button variant="secondary" icon={LogOutIcon} onClick={requestLogOut}>
+              Log out
+            </Button>
+          )}
+        </LogOut>
       </div>
     </Card>
   );

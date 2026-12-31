@@ -24,6 +24,19 @@ export class ApiError extends Error {
   }
 
   /**
+   * Whether a write sent with an Idempotency-Key may be saved, now that this error came back.
+   *
+   * @param {boolean} before - Whether an earlier attempt with the same key may be saved.
+   * @returns {boolean} True when it may be saved.
+   */
+  mayBeSaved(before) {
+    if (this.isUncertain) return true;
+    // Why: The server looks for the key before it checks stock and credit, so a conflict proves nothing
+    // was saved. Other refusals (e.g. an expired login) can come first and say nothing about it.
+    return this.status === 409 ? false : before;
+  }
+
+  /**
    * Problems with a given detail code, e.g. "INSUFFICIENT_STOCK".
    *
    * @param {string} code - Detail code.
@@ -49,6 +62,8 @@ const DETAIL_TEXT = {
   EXCEEDS_RETURNABLE: (d) => `Only ${d.returnable} can still be returned.`,
   NOT_ON_SALE: () => 'That product is not on this receipt.',
   WRONG_SUPPLIER: () => 'One of the products belongs to a different publisher.',
+  ALREADY_VOIDED: () => 'This sale is already voided.',
+  NOTHING_TO_VOID: () => 'Every item on this receipt has already been returned.',
   CREDIT_LIMIT_EXCEEDED: () => 'This sale would take the customer over their credit limit.',
   TOTAL_TOO_LARGE: () => 'The total is too large. Check the quantities.',
   ONE_VALUE_PER_ATTRIBUTE: () => 'Choose only one value for each attribute.',

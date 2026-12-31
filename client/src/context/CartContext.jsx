@@ -20,6 +20,9 @@ export function CartProvider({ children }) {
   // The Idempotency-Key of this cart's checkout: one per sale, renewed when the cart is cleared.
   const [checkoutKey, setCheckoutKey] = useStoredState('bspos.checkoutKey', uuid);
 
+  // True from sending a sale until the server's answer is known: the sale may already be saved.
+  const [unconfirmed, setUnconfirmed] = useStoredState('bspos.checkoutUnconfirmed', false);
+
   const add = useCallback(
     (productId, quantity = 1) =>
       setLines((current) => {
@@ -52,12 +55,15 @@ export function CartProvider({ children }) {
   const clear = useCallback(() => {
     setLines([]);
     setCheckoutKey(uuid());
-  }, [setLines, setCheckoutKey]);
+    setUnconfirmed(false);
+  }, [setLines, setCheckoutKey, setUnconfirmed]);
 
   const value = useMemo(
     () => ({
       lines,
       checkoutKey,
+      unconfirmed,
+      setUnconfirmed,
       add,
       setQuantity,
       remove,
@@ -65,7 +71,7 @@ export function CartProvider({ children }) {
       setLines,
       count: lines.reduce((sum, l) => sum + l.quantity, 0),
     }),
-    [lines, checkoutKey, add, setQuantity, remove, clear, setLines],
+    [lines, checkoutKey, unconfirmed, setUnconfirmed, add, setQuantity, remove, clear, setLines],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

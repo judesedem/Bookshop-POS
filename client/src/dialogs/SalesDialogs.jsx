@@ -1,5 +1,5 @@
 // Purpose: Dialogs for receipts and customers: share a digital receipt, record a customer return,
-// add/edit a customer, record a customer payment, and choose a reporting period.
+// void a sale, add/edit a customer, record a customer payment, and choose a reporting period.
 
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
@@ -7,6 +7,7 @@ import { Dialog } from '../components/Dialog.jsx';
 import {
   Alert,
   Button,
+  KeyValue,
   SelectField,
   Segmented,
   Stepper,
@@ -317,6 +318,97 @@ export function SaleReturnDialog({ open, onClose, sale, onSaved }) {
           {error && <Alert tone="danger">{error}</Alert>}
         </div>
       )}
+    </Dialog>
+  );
+}
+
+/** Cancel a whole sale that was rung up by mistake. Reports keep it apart from customer returns. */
+export function VoidSaleDialog({ open, onClose, sale, onSaved }) {
+  const { notify } = useApp();
+  const submitKey = useSubmitKey(open);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setReason('');
+      setError(null);
+    }
+  }, [open]);
+
+  if (!sale) return null;
+  const units = sale.items.reduce((sum, i) => sum + i.returnable_quantity, 0);
+  const refund = sale.items.reduce((sum, i) => sum + i.returnable_quantity * i.unit_price, 0);
+  // Why: The same split the server makes: the customer's debt first, then cash.
+  const credit = Math.min(refund, Math.max(0, sale.customer_balance ?? 0));
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const { data } = await api.postOnce(
+        `/sales/${sale.sale_id}/void`,
+        { reason: reason.trim() || undefined },
+        submitKey.current,
+      );
+      const parts = [
+        data.cash_refunded > 0 && `Give back ${money(data.cash_refunded)} in cash`,
+        data.credit_applied > 0 && `${money(data.credit_applied)} taken off their debt`,
+      ].filter(Boolean);
+      notify({
+        type: 'success',
+        title: `Sale ${sale.bill_no} voided`,
+        message: parts.join(' · ') || 'Stock restored',
+      });
+      onSaved?.();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+      // Why: A conflict means the sale has changed since this page loaded, so show its latest state.
+      if (err.status === 409) onSaved?.();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      busy={saving}
+      size="sm"
+      title={`Void sale ${sale.bill_no}?`}
+      subtitle="For a sale rung up by mistake. This cannot be undone."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Keep sale
+          </Button>
+          <Button variant="danger" onClick={save} loading={saving} disabled={units === 0}>
+            Void sale
+          </Button>
+        </>
+      }
+    >
+      <div className="form-stack">
+        <Alert tone="info">
+          If the customer is bringing items back, record a customer return instead.
+        </Alert>
+        <div className="review-list">
+          <KeyValue label="Put back into stock" value={plural(units, 'item')} />
+          {credit > 0 && <KeyValue label="Taken off their debt" value={money(credit)} />}
+          <KeyValue label="Cash to give back" value={money(refund - credit)} strong />
+        </div>
+        <TextField
+          label="Reason (optional)"
+          placeholder="e.g. Wrong items entered"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={200}
+        />
+        {error && <Alert tone="danger">{error}</Alert>}
+      </div>
     </Dialog>
   );
 }

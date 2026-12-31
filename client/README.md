@@ -19,6 +19,8 @@ The React front end (Vite, React 19, React Router, plain CSS). It uses the API d
 | ----------------- | -------------------------------------------------- |
 | `npm run dev`     | Development server on port 5173                    |
 | `npm test`        | Unit tests (Node's built-in runner)                |
+| `npm run lint`    | ESLint                                             |
+| `npm run format`  | Format every file with Prettier                    |
 | `npm run build`   | Production build in `client/dist/` (not committed) |
 | `npm run preview` | Serve that build on port 4173 to check it          |
 
@@ -44,7 +46,7 @@ tests/          unit tests
 
 ## Rules to keep
 
-- **Login:** every request sends `Authorization: Bearer <token>`. A `401` ends the session and shows the login screen; the cart is kept. The token lives in `sessionStorage`, so closing the tab logs out.
+- **Login:** every request sends `Authorization: Bearer <token>`. A `401` ends the session and shows the login screen; the cart is kept. Logging out clears the cart, and asks first when there is something in it or the last sale is not confirmed. The token lives in `sessionStorage`, so closing the tab logs out.
 - **Money and stock writes:** use `api.postOnce(path, body, key)`. Dialogs get their key from `useSubmitKey(open)`, one per opening; the cart keeps its own key until it is sold or cleared. Never make a new key for a retry.
 - **Errors:** wording is keyed on `details[].code` in `errors.js`.
 

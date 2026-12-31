@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { api } from '../src/api/client.js';
-import { errorText } from '../src/api/errors.js';
+import { ApiError, errorText } from '../src/api/errors.js';
 import { session } from '../src/api/session.js';
 import { breakdown, buildLedger, listAll, loadSuppliers, summariseSale } from '../src/api/shop.js';
 import { billNumber, isPhone } from '../src/lib/format.js';
@@ -72,6 +72,17 @@ test('no answer from the server counts as uncertain', async () => {
     api.postOnce('/sales', {}, 'k'),
     (err) => err.isUncertain && err.code === 'NETWORK_ERROR',
   );
+});
+
+test('a sale stays unconfirmed until an answer proves it was not saved', () => {
+  const after = (status, before) => new ApiError(status, 'X', 'x').mayBeSaved(before);
+  assert.equal(after(0, false), true);
+  assert.equal(after(503, false), true);
+  assert.equal(after(409, true), false);
+  // An expired login refuses the retry before the server looks for the earlier attempt.
+  assert.equal(after(401, true), true);
+  assert.equal(after(401, false), false);
+  assert.equal(after(422, true), true);
 });
 
 test('listAll reads every page in order', async () => {

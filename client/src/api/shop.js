@@ -230,7 +230,8 @@ export async function loadCustomers(params) {
  * Add units, refunds and a status to a sale.
  *
  * @param {Record<string, any>} sale - Sale from the API.
- * @param {any[]} returns - Its sale returns (a void is stored as returns too).
+ * @param {any[]} returns - Its return lines. Voiding a sale adds one per remaining item (kind "void"),
+ *   next to the void record that sets sale.voided.
  * @returns {Record<string, any>} Sale with units, refunded, net_total and status.
  */
 export function summariseSale(sale, returns) {
@@ -355,7 +356,8 @@ export async function loadSalesStats() {
   const from = `${today.slice(0, 7)}-01`;
   const [summary, returns, adjustments] = await Promise.all([
     api.get('/reports/dashboard'),
-    countOf('/sale-returns', { from }),
+    // Why: The list also holds the lines of voided sales, which are not customer returns.
+    listAll('/sale-returns', { from }).then((list) => list.filter((r) => r.kind !== 'void').length),
     countOf('/stock-adjustments', { from }),
   ]);
   const { bills, net_sales: revenue } = summary.today;

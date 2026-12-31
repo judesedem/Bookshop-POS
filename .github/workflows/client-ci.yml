@@ -1,4 +1,5 @@
-# Purpose: Test and build the React client on PRs and pushes, so a broken build is caught before merging.
+# Purpose: Lint, test, build and audit the React client on PRs and pushes, so problems are caught before merging.
+# Runs on both our minimum supported Node version (22.14.0) and the current Node LTS release.
 
 name: Client CI
 
@@ -19,13 +20,18 @@ concurrency:
 
 jobs:
   client-checks:
-    name: Client CI
+    name: Client CI (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     defaults:
       run:
         working-directory: client
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22.14.0', 'lts/*']
 
     steps:
       - name: Checkout repository
@@ -34,18 +40,28 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
+      - name: Set up Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 'lts/*'
+          node-version: ${{ matrix.node-version }}
           cache: 'npm'
           cache-dependency-path: client/package-lock.json
 
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint code
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
       - name: Run tests
         run: npm test
 
       - name: Build
         run: npm run build
+
+      - name: Audit runtime dependencies
+        # Why: Same rule as the Server CI: only packages that reach the shop, only high and critical issues.
+        run: npm audit --omit=dev --audit-level=high

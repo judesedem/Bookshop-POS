@@ -1,7 +1,7 @@
 // Purpose: Receipt / Sale page (wireframes 03, 04): printable receipt preview with print, digital
-// sharing and customer returns.
+// sharing, customer returns and voiding a sale rung up by mistake.
 
-import { ArrowLeft, Printer, RotateCcw, Share2 } from 'lucide-react';
+import { ArrowLeft, Ban, Printer, RotateCcw, Share2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { loadSale } from '../api/shop.js';
@@ -16,7 +16,7 @@ import {
   SkeletonRows,
   StatusPill,
 } from '../components/ui.jsx';
-import { SaleReturnDialog, ShareReceiptDialog } from '../dialogs/SalesDialogs.jsx';
+import { SaleReturnDialog, ShareReceiptDialog, VoidSaleDialog } from '../dialogs/SalesDialogs.jsx';
 import { fmtDate, fmtDateTime, money } from '../lib/format.js';
 import { useApi } from '../lib/hooks.js';
 
@@ -118,16 +118,27 @@ export default function Receipt() {
                 >
                   Record customer return
                 </Button>
+                <Button
+                  block
+                  variant="ghost"
+                  className="text-danger"
+                  icon={Ban}
+                  onClick={() => setDialog('void')}
+                  disabled={data.voided || data.items.every((i) => i.returnable_quantity === 0)}
+                >
+                  Void sale
+                </Button>
                 {data.returns.length > 0 && (
                   <div>
-                    <h3 className="panel-subtitle">Returns</h3>
+                    <h3 className="panel-subtitle">{data.voided ? 'Items put back' : 'Returns'}</h3>
                     <ul className="record-list">
                       {data.returns.map((r) => (
                         <li key={r.return_id}>
                           <span>
                             {r.quantity} × {r.product_name}
                             <span className="muted small block">
-                              {fmtDate(r.returned_at)} · {r.reason}
+                              {fmtDate(r.returned_at)} · {r.kind === 'void' && 'Voided · '}
+                              {r.reason}
                             </span>
                           </span>
                           <span className="strong">−{money(r.refund_total)}</span>
@@ -149,6 +160,12 @@ export default function Receipt() {
       <ShareReceiptDialog open={dialog === 'share'} sale={data} onClose={() => setDialog(null)} />
       <SaleReturnDialog
         open={dialog === 'return'}
+        sale={data}
+        onClose={() => setDialog(null)}
+        onSaved={sale.reload}
+      />
+      <VoidSaleDialog
+        open={dialog === 'void'}
         sale={data}
         onClose={() => setDialog(null)}
         onSaved={sale.reload}

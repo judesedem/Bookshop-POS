@@ -8,7 +8,7 @@ import {
   ChevronsRight,
   Landmark,
   LayoutGrid,
-  LogOut,
+  LogOut as LogOutIcon,
   Menu,
   Package,
   ReceiptText,
@@ -23,6 +23,7 @@ import { useApp } from '../context/AppContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
 import { useMediaQuery } from '../lib/hooks.js';
 import { useSlidingPill } from '../lib/useSlidingPill.jsx';
+import { LogOut } from './LogOut.jsx';
 import { Toasts } from './Toasts.jsx';
 import { cx } from './ui.jsx';
 
@@ -39,7 +40,7 @@ export const NAV_ITEMS = [
 const BOTTOM_NAV = ['/', '/pos', '/inventory', '/reports'];
 
 function Account() {
-  const { settings, logOut } = useApp();
+  const { settings } = useApp();
   return (
     <div className="account">
       <span className="avatar" aria-hidden>
@@ -49,15 +50,19 @@ function Account() {
         <span className="account-name">{settings.cashier_name}</span>
         <span className="account-role">Logged in</span>
       </span>
-      <button
-        type="button"
-        className="icon-btn account-logout"
-        onClick={logOut}
-        aria-label="Log out"
-        title="Log out"
-      >
-        <LogOut size={18} aria-hidden />
-      </button>
+      <LogOut>
+        {(requestLogOut) => (
+          <button
+            type="button"
+            className="icon-btn account-logout"
+            onClick={requestLogOut}
+            aria-label="Log out"
+            title="Log out"
+          >
+            <LogOutIcon size={18} aria-hidden />
+          </button>
+        )}
+      </LogOut>
     </div>
   );
 }

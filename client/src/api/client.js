@@ -57,12 +57,12 @@ async function send(method, path, { body, key, anonymous = false } = {}) {
     text = await response.text();
   } catch (err) {
     if (err.name === 'AbortError') {
-      throw new ApiError(0, 'TIMEOUT', 'The server took too long to answer.');
+      throw new ApiError(0, 'TIMEOUT', 'The shop system took too long to answer. Try again.');
     }
     throw new ApiError(
       0,
       'NETWORK_ERROR',
-      'Could not reach the server. Check that the backend is running.',
+      'Could not reach the shop system. Check the connection and try again.',
     );
   } finally {
     clearTimeout(timer);

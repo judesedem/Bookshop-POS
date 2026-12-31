@@ -239,6 +239,8 @@ export default function PointOfSale() {
     }
     setPhase('processing');
     setFailure(null);
+    const earlierUnconfirmed = cart.unconfirmed;
+    cart.setUnconfirmed(true);
     const body = confirmOverLimit ? { ...saleBody, confirm_credit_limit: true } : saleBody;
 
     try {
@@ -259,6 +261,7 @@ export default function PointOfSale() {
       products.reload();
       customers.reload();
     } catch (err) {
+      if (err instanceof ApiError) cart.setUnconfirmed(err.mayBeSaved(earlierUnconfirmed));
       const problems = err instanceof ApiError ? lineProblems(err, items) : [];
       const overLimit = err instanceof ApiError ? err.withCode('CREDIT_LIMIT_EXCEEDED')[0] : null;
       if (problems.length > 0) {
