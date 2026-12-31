@@ -704,3 +704,15 @@ How to test it:
   - `npm run backup` while running; a sale after it; a restart keeps all four sales.
   - Restore drill, following the steps in `server/README.md` (delete `-wal`/`-shm`, copy the backup over): serves exactly the state at backup time.
 - **Found on the way:** nothing in the server. My first script paid more than a sale's total, which the API correctly refused.
+
+## 2026-12-29 — Dependabot targets dev, with a one-week cooldown
+
+- **Files changed:** `.github/dependabot.yml`, `docs/dev-log/jude.md`
+- **Why:** merging the release PR (#22) gave Dependabot its first run. It opened 7 update PRs (#23–#29) straight against `main`, which would put `main` ahead of `dev`.
+- **Decisions and why:**
+  - `target-branch: 'dev'` for both npm and GitHub Actions. Updates go through `dev` and reach `main` in a release PR, like all other work.
+  - `cooldown: default-days: 7`, the same minimum release age used for manual installs (`npm install --before`).
+  - `write-file-atomic` 8 and later are ignored: 8.0.0 requires Node.js `^22.22.2`, above our 22.14.0 minimum. CI passed on #29 only because npm does not enforce `engines`. Only the older JSON store uses it.
+  - Review of the other six PRs, for when Dependabot reopens them against `dev`: all CI green, every release at least 8 days old. Helmet 9 sends the same 12 headers as Helmet 8. `pino-http` 11 needs `pino` 10, so they go in together. The Actions updates keep their commit-SHA pins.
+  - Dependabot reads this file from the default branch, so the change takes effect only once it is on `main`.
+- **How to test:** after the change reaches `main`, the repository's Insights → Dependency graph → Dependabot tab shows the next run and any config error.

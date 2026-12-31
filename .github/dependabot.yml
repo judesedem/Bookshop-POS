@@ -1,32 +1,52 @@
 # Purpose: Automatically open weekly dependency update PRs for backend npm packages and GitHub Actions.
 # Minor and patch updates are grouped per ecosystem to reduce PR noise; nothing is auto-merged.
+# Dependabot reads this file from the default branch (main), so a change here only takes effect
+# once it reaches main.
 
 version: 2
 
 updates:
-  - package-ecosystem: 'npm'
-    directory: '/server'
+  - package-ecosystem: "npm"
+    directory: "/server"
+    ignore:
+      # Why: write-file-atomic 8 requires Node.js ^22.22.2, above our 22.14.0 minimum, and only
+      # the older JSON store uses it. Lift this when the minimum Node.js version reaches 22.22.2.
+      - dependency-name: "write-file-atomic"
+        versions: [">=8.0.0"]
+    # Why: All work goes into dev and reaches main through a release PR, so updates must too.
+    # Updates aimed at main would put main ahead of dev.
+    target-branch: "dev"
     schedule:
-      interval: 'weekly'
+      interval: "weekly"
+    # Why: Wait a week before proposing a new release, the same minimum age used for manual
+    # installs (npm install --before). Most compromised packages are caught and pulled within days.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     commit-message:
-      prefix: 'chore(deps)'
+      prefix: "chore(deps)"
     groups:
       minor-and-patch:
         update-types:
-          - 'minor'
-          - 'patch'
+          - "minor"
+          - "patch"
 
-  - package-ecosystem: 'github-actions'
-    directory: '/'
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    # Why: All work goes into dev and reaches main through a release PR, so updates must too.
+    # Updates aimed at main would put main ahead of dev.
+    target-branch: "dev"
     schedule:
-      interval: 'weekly'
+      interval: "weekly"
+    # Why: Wait a week before proposing a new release, the same minimum age used for manual
+    # installs (npm install --before). Most compromised packages are caught and pulled within days.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     commit-message:
-      prefix: 'chore(deps)'
+      prefix: "chore(deps)"
     groups:
       minor-and-patch:
         update-types:
-          - 'minor'
-          - 'patch'
-
+          - "minor"
+          - "patch"
