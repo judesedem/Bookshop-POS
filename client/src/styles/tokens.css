@@ -1,0 +1,177 @@
+/* Purpose: Design tokens (colours, radii, shadows) for the light theme from the wireframes and a
+   matching dark theme. Components only use these variables, never raw colours. */
+
+:root {
+  color-scheme: light;
+  --font: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
+
+  --bg: #f2f6fd;
+  --surface: #ffffff;
+  --surface-2: #f6f8fc;
+  --surface-3: #edf1f8;
+  --border: #dfe6f1;
+  --border-strong: #c7d3e6;
+  --text: #13213a;
+  --text-2: #3f4f6b;
+  --muted: #687891;
+
+  --primary: #173a72;
+  --primary-hover: #1f4a8f;
+  --primary-text: #ffffff;
+  --primary-soft: #e7eef9;
+  --primary-soft-text: #173a72;
+  --focus: rgba(31, 74, 143, 0.28);
+
+  --sidebar: #132a5c;
+  --sidebar-active: #284987;
+  --sidebar-hover: rgba(255, 255, 255, 0.08);
+  --sidebar-text: #dbe5f6;
+  --sidebar-border: rgba(255, 255, 255, 0.12);
+
+  /* Floating glass bars (sidebar, phone top bar, bottom tab bar, drawer) */
+  --float-gap: 12px;
+  --glass-sidebar: rgba(19, 42, 92, 0.95);
+  --glass-surface: rgba(255, 255, 255, 0.74);
+  --glass-border: rgba(255, 255, 255, 0.7);
+  --glass-highlight: rgba(255, 255, 255, 0.9);
+  --glass-shadow: 0 2px 6px rgba(19, 33, 58, 0.08), 0 14px 32px -10px rgba(19, 33, 58, 0.32);
+  --nav-pill-top: #4a72b8;
+  --nav-pill-bottom: #2a4c8c;
+  --tab-pill-top: #2d579c;
+  --tab-pill-bottom: #173a72;
+  --tab-text: #2f3f5c;
+
+  /* 3D buttons, chips and cards */
+  --btn-primary-top: #2a5397;
+  --btn-primary-bottom: #173a72;
+  --btn-primary-hover-top: #3262ad;
+  --btn-primary-hover-bottom: #1d4585;
+  --btn-primary-edge: #102b57;
+  --btn-2-top: #ffffff;
+  --btn-2-bottom: #eef2f9;
+  --btn-2-edge: #b4c1d7;
+  --btn-2-highlight: rgba(255, 255, 255, 1);
+  --btn-danger-top: #cf3b2e;
+  --btn-danger-bottom: #a51f15;
+  --raise-sm: 0 1px 2px rgba(19, 33, 58, 0.1), 0 3px 8px -4px rgba(19, 33, 58, 0.22);
+  --raise: 0 2px 4px rgba(19, 33, 58, 0.12), 0 8px 16px -6px rgba(19, 33, 58, 0.3);
+  --press: inset 0 2px 4px rgba(19, 33, 58, 0.18);
+  --card-top: #ffffff;
+  --card-bottom: #fbfcfe;
+  --card-highlight: rgba(255, 255, 255, 1);
+  --card-shadow: 0 1px 2px rgba(19, 33, 58, 0.05), 0 4px 14px -6px rgba(19, 33, 58, 0.12);
+  --card-shadow-hover: 0 2px 4px rgba(19, 33, 58, 0.07), 0 12px 24px -10px rgba(19, 33, 58, 0.22);
+
+  --success: #1d6b3a;
+  --success-bg: #e5f3ea;
+  --success-border: #bfe0cb;
+  --warning: #8a5a00;
+  --warning-bg: #fdf2dc;
+  --warning-border: #f1d9a6;
+  --danger: #b42318;
+  --danger-bg: #fdecea;
+  --danger-border: #f5c4bf;
+  --info: #1f4a8f;
+  --info-bg: #e7eef9;
+  --info-border: #c6d5ee;
+
+  --chart-1: #c5d3e8;
+  --chart-2: #173a72;
+  --chart-hl: #173a72;
+
+  --overlay: rgba(10, 20, 40, 0.45);
+  --shadow-sm: 0 1px 2px rgba(19, 33, 58, 0.05);
+  --shadow: 0 1px 3px rgba(19, 33, 58, 0.06), 0 6px 16px rgba(19, 33, 58, 0.05);
+  --shadow-lg: 0 18px 48px rgba(19, 33, 58, 0.2);
+
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --sidebar-width: 252px;
+  --sidebar-rail: 76px;
+  --bottom-nav: 64px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* Space the floating bottom tab bar takes up, including its gap from the screen edge. */
+  --bottom-nav-space: calc(var(--bottom-nav) + var(--float-gap) + var(--safe-bottom));
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --surface: #17233b;
+  --surface-2: #132036;
+  --surface-3: #1d2b46;
+  --border: #26344f;
+  --border-strong: #354667;
+  --text: #e5ecf7;
+  --text-2: #c2cee2;
+  --muted: #93a3bd;
+
+  --primary: #3b63a6;
+  --primary-hover: #4a74ba;
+  --primary-text: #ffffff;
+  --primary-soft: #1c2d4c;
+  --primary-soft-text: #a9c2ee;
+  --focus: rgba(110, 152, 222, 0.4);
+
+  --sidebar: #0f1a30;
+  --sidebar-active: #22365c;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-text: #ccd8ec;
+  --sidebar-border: rgba(255, 255, 255, 0.09);
+
+  --glass-sidebar: rgba(17, 29, 52, 0.9);
+  --glass-surface: rgba(23, 35, 59, 0.72);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-highlight: rgba(255, 255, 255, 0.1);
+  --glass-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 16px 36px -10px rgba(0, 0, 0, 0.65);
+  --nav-pill-top: #4c76bd;
+  --nav-pill-bottom: #2c4f8e;
+  --tab-pill-top: #4c76bd;
+  --tab-pill-bottom: #2c4f8e;
+  --tab-text: #d3ddee;
+
+  --btn-primary-top: #4f79c0;
+  --btn-primary-bottom: #31579a;
+  --btn-primary-hover-top: #5b86cf;
+  --btn-primary-hover-bottom: #3963a8;
+  --btn-primary-edge: #213d70;
+  --btn-2-top: #22324f;
+  --btn-2-bottom: #1a2741;
+  --btn-2-edge: #0e172b;
+  --btn-2-highlight: rgba(255, 255, 255, 0.08);
+  --btn-danger-top: #d84c40;
+  --btn-danger-bottom: #b02a20;
+  --raise-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 3px 8px -4px rgba(0, 0, 0, 0.5);
+  --raise: 0 2px 4px rgba(0, 0, 0, 0.35), 0 8px 16px -6px rgba(0, 0, 0, 0.6);
+  --press: inset 0 2px 4px rgba(0, 0, 0, 0.4);
+  --card-top: #1a2740;
+  --card-bottom: #162238;
+  --card-highlight: rgba(255, 255, 255, 0.06);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 16px -8px rgba(0, 0, 0, 0.55);
+  --card-shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.35), 0 14px 28px -10px rgba(0, 0, 0, 0.65);
+
+  --success: #74d39d;
+  --success-bg: #12301f;
+  --success-border: #1f4d33;
+  --warning: #f0c46c;
+  --warning-bg: #33270d;
+  --warning-border: #5a4516;
+  --danger: #ff8f85;
+  --danger-bg: #3a1714;
+  --danger-border: #63271f;
+  --info: #a9c2ee;
+  --info-bg: #1c2d4c;
+  --info-border: #2c4470;
+
+  --chart-1: #4a6fa5;
+  --chart-2: #a9c2ee;
+  --chart-hl: #8fb0e6;
+
+  --overlay: rgba(0, 0, 0, 0.6);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 8px 20px rgba(0, 0, 0, 0.2);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.5);
+}

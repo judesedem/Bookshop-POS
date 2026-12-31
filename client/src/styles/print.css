@@ -1,0 +1,61 @@
+/* Purpose: Printing. On the receipt page only the receipt prints (sized for 80 mm rolls but fine on
+   A4); anywhere else the app chrome is hidden and the page content prints plainly. */
+
+@media print {
+  @page {
+    margin: 8mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .sidebar,
+  .mobile-bar,
+  .bottom-nav,
+  .drawer,
+  .drawer-backdrop,
+  .toasts,
+  .cart-bar,
+  .skip-link,
+  .no-print,
+  .page-actions,
+  .dialog-backdrop {
+    display: none !important;
+  }
+
+  .page {
+    padding: 0;
+    animation: none;
+  }
+
+  /* Receipt page: print the receipt alone. */
+  body:has(.receipt-card) .page > *:not(.receipt-layout) {
+    display: none !important;
+  }
+  body:has(.receipt-card) .receipt-layout {
+    display: block;
+  }
+  .receipt-card {
+    border: none !important;
+    box-shadow: none !important;
+    background: none !important;
+  }
+  .receipt-card .card-header {
+    display: none;
+  }
+  .receipt-card .card-body {
+    padding: 0 !important;
+    background: none !important;
+  }
+  .receipt {
+    max-width: 80mm;
+    margin: 0 auto;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+    color: #000;
+  }
+}

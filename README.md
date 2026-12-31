@@ -25,7 +25,7 @@ Small book shops track stock, supplier debts and daily sales in paper notebooks.
 ```
 server/   Node/Express API and SQLite data store (working, see server/README.md)
 docs/     Data model, OpenAPI contract (openapi.json), wireframes, developer logs
-client/   React front end (not started yet; this folder does not exist)
+client/   React front end (see client/README.md)
 ```
 
 ## Getting started
@@ -66,7 +66,17 @@ The API runs at `http://localhost:3000`. Check it with:
 curl http://localhost:3000/api/v1/health
 ```
 
-Next steps and a walkthrough of a first sale are in [`server/README.md`](server/README.md). The full API contract, for building the front end against, is [`docs/openapi.json`](docs/openapi.json) (OpenAPI 3.1). The front end will get its own setup steps once `client/` exists.
+Next steps and a walkthrough of a first sale are in [`server/README.md`](server/README.md). The full API contract, for building the front end against, is [`docs/openapi.json`](docs/openapi.json) (OpenAPI 3.1).
+
+To open the app, start the front end in a second terminal and log in at `http://localhost:5173`:
+
+```bash
+cd client
+npm install
+npm run dev
+```
+
+More in [`client/README.md`](client/README.md).
 
 ## Team
 
