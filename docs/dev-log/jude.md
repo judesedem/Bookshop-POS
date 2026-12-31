@@ -716,3 +716,13 @@ How to test it:
   - Review of the other six PRs, for when Dependabot reopens them against `dev`: all CI green, every release at least 8 days old. Helmet 9 sends the same 12 headers as Helmet 8. `pino-http` 11 needs `pino` 10, so they go in together. The Actions updates keep their commit-SHA pins.
   - Dependabot reads this file from the default branch, so the change takes effect only once it is on `main`.
 - **How to test:** after the change reaches `main`, the repository's Insights → Dependency graph → Dependabot tab shows the next run and any config error.
+
+## 2026-12-31 — pino 10, pino-http 11 and Helmet 9 in one update
+
+- **Files changed:** `server/package.json`, `server/package-lock.json`, `docs/dev-log/jude.md`
+- **Why one PR:** Dependabot opened these as #26, #27 and #28, against `main`. Merged one at a time, #26 or #27 each ships two copies of `pino`, because `pino-http` 11 requires `pino` 10. Together there is one copy, and the lock file shrinks. This replaces those three PRs.
+- **Decisions and why:**
+  - Installed with `npm install --before=2026-12-24`: every new release is at least three weeks old.
+  - Helmet 9 sends the same 12 headers as Helmet 8 (compared directly).
+  - Real request logs (a logged-in request and a failed login) have the same fields and messages before and after, with no token or password. `npm run dev`'s `pino-pretty` output still works.
+- **How to test:** `cd server && npm test && TEST_STORE=json npm test && npm run lint && npm audit --omit=dev`.
