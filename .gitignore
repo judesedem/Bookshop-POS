@@ -1,2 +1,5 @@
 .env
 node_modules/
+
+# Front-end build output: CI or the deploy step builds it
+client/dist/
