@@ -25,7 +25,9 @@ export function CartProvider({ children }) {
       setLines((current) => {
         const found = current.find((l) => l.product_id === productId);
         if (found) {
-          return current.map((l) => (l.product_id === productId ? { ...l, quantity: l.quantity + quantity } : l));
+          return current.map((l) =>
+            l.product_id === productId ? { ...l, quantity: l.quantity + quantity } : l,
+          );
         }
         return [...current, { product_id: productId, quantity }];
       }),
@@ -42,7 +44,10 @@ export function CartProvider({ children }) {
     [setLines],
   );
 
-  const remove = useCallback((productId) => setLines((current) => current.filter((l) => l.product_id !== productId)), [setLines]);
+  const remove = useCallback(
+    (productId) => setLines((current) => current.filter((l) => l.product_id !== productId)),
+    [setLines],
+  );
 
   const clear = useCallback(() => {
     setLines([]);

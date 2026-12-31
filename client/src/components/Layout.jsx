@@ -49,7 +49,13 @@ function Account() {
         <span className="account-name">{settings.cashier_name}</span>
         <span className="account-role">Logged in</span>
       </span>
-      <button type="button" className="icon-btn account-logout" onClick={logOut} aria-label="Log out" title="Log out">
+      <button
+        type="button"
+        className="icon-btn account-logout"
+        onClick={logOut}
+        aria-label="Log out"
+        title="Log out"
+      >
         <LogOut size={18} aria-hidden />
       </button>
     </div>
@@ -121,7 +127,11 @@ function Sidebar() {
             aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'}
             title={navCollapsed ? 'Expand navigation' : undefined}
           >
-            {navCollapsed ? <ChevronsRight size={19} aria-hidden /> : <ChevronsLeft size={19} aria-hidden />}
+            {navCollapsed ? (
+              <ChevronsRight size={19} aria-hidden />
+            ) : (
+              <ChevronsLeft size={19} aria-hidden />
+            )}
             <span className="nav-label">Collapse navigation</span>
           </button>
         )}
@@ -158,7 +168,10 @@ function MobileBar() {
     } else if (wasOpen.current) {
       wasOpen.current = false;
       setDragX(0);
-      if (drawerRef.current?.contains(document.activeElement) || document.activeElement === document.body) {
+      if (
+        drawerRef.current?.contains(document.activeElement) ||
+        document.activeElement === document.body
+      ) {
         menuButtonRef.current?.focus({ preventScroll: true });
       }
     }
@@ -211,7 +224,9 @@ function MobileBar() {
   }
   function onTouchEnd() {
     // Why: Read the distance from the ref, not state, so a fast swipe is never measured stale.
-    const shouldClose = Boolean(touch.current?.horizontal && touch.current.dx < -SWIPE_CLOSE_DISTANCE);
+    const shouldClose = Boolean(
+      touch.current?.horizontal && touch.current.dx < -SWIPE_CLOSE_DISTANCE,
+    );
     touch.current = null;
     setDragX(0);
     if (shouldClose) setOpen(false);
@@ -234,13 +249,21 @@ function MobileBar() {
           <Menu size={24} />
         </button>
         <Brand />
-        <Link to="/settings" className="mobile-account" aria-label={`${settings.cashier_name}: account and settings`}>
+        <Link
+          to="/settings"
+          className="mobile-account"
+          aria-label={`${settings.cashier_name}: account and settings`}
+        >
           <span className="avatar" aria-hidden>
             {initial}
           </span>
         </Link>
       </header>
-      <div className={cx('drawer-backdrop', open && 'is-open')} onClick={() => setOpen(false)} aria-hidden />
+      <div
+        className={cx('drawer-backdrop', open && 'is-open')}
+        onClick={() => setOpen(false)}
+        aria-hidden
+      />
       <aside
         id="mobile-menu"
         ref={drawerRef}
@@ -257,7 +280,13 @@ function MobileBar() {
         onTouchCancel={onTouchEnd}
       >
         <div className="drawer-head">
-          <button ref={closeButtonRef} type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="Close menu">
+          <button
+            ref={closeButtonRef}
+            type="button"
+            className="icon-btn"
+            onClick={() => setOpen(false)}
+            aria-label="Close menu"
+          >
             <X size={24} />
           </button>
           <Brand />
@@ -279,7 +308,12 @@ function BottomNav() {
     <nav ref={pill.ref} className={cx('bottom-nav', pill.hasPill && 'has-pill')} aria-label="Quick">
       {pill.indicator}
       {NAV_ITEMS.filter((item) => BOTTOM_NAV.includes(item.to)).map((item) => (
-        <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => cx('bottom-item', isActive && 'is-active')}>
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.end}
+          className={({ isActive }) => cx('bottom-item', isActive && 'is-active')}
+        >
           <span className="bottom-icon">
             <item.icon size={21} aria-hidden />
             {item.to === '/pos' && count > 0 && <span className="nav-dot">{count}</span>}

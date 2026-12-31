@@ -2,7 +2,16 @@
 // persistent cart, then review → processing → completed, with clear screens for stock conflicts,
 // credit-limit warnings and interrupted connections (safe retry via the cart's Idempotency-Key).
 
-import { BookOpen, CircleAlert, PenLine, Plus, RefreshCw, ShoppingCart, Trash2, X } from 'lucide-react';
+import {
+  BookOpen,
+  CircleAlert,
+  PenLine,
+  Plus,
+  RefreshCw,
+  ShoppingCart,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -27,7 +36,14 @@ import {
 } from '../components/ui.jsx';
 import { useApp } from '../context/AppContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
-import { matchesProduct, money, moneyInputValue, parseMoney, plural, productDetail } from '../lib/format.js';
+import {
+  matchesProduct,
+  money,
+  moneyInputValue,
+  parseMoney,
+  plural,
+  productDetail,
+} from '../lib/format.js';
 import { useApi, useMediaQuery } from '../lib/hooks.js';
 
 const LIST_LIMIT = 120;
@@ -64,7 +80,10 @@ export default function PointOfSale() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const productMap = useMemo(() => new Map((products.data ?? []).map((p) => [p.product_id, p])), [products.data]);
+  const productMap = useMemo(
+    () => new Map((products.data ?? []).map((p) => [p.product_id, p])),
+    [products.data],
+  );
 
   const filtered = useMemo(() => {
     const list = (products.data ?? []).filter(
@@ -83,15 +102,25 @@ export default function PointOfSale() {
   }, [products.data]);
 
   const items = cart.lines.map((line) => ({ ...line, product: productMap.get(line.product_id) }));
-  const total = items.reduce((sum, i) => sum + (i.product ? i.product.selling_price * i.quantity : 0), 0);
+  const total = items.reduce(
+    (sum, i) => sum + (i.product ? i.product.selling_price * i.quantity : 0),
+    0,
+  );
   const unavailable = items.filter((i) => !i.product || i.quantity > i.product.quantity);
-  const customer = (customers.data ?? []).find((c) => c.customer_id === payment.customer_id) ?? null;
+  const customer =
+    (customers.data ?? []).find((c) => c.customer_id === payment.customer_id) ?? null;
 
   // "/" focuses the search box, like many web apps, so the cashier can type without the mouse.
   useEffect(() => {
     const onKey = (e) => {
       const tag = document.activeElement?.tagName;
-      if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !document.body.classList.contains('modal-open')) {
+      if (
+        e.key === '/' &&
+        tag !== 'INPUT' &&
+        tag !== 'TEXTAREA' &&
+        tag !== 'SELECT' &&
+        !document.body.classList.contains('modal-open')
+      ) {
         e.preventDefault();
         searchRef.current?.focus();
       }
@@ -116,8 +145,14 @@ export default function PointOfSale() {
     if (inCart + 1 > product.quantity) {
       notify({
         type: 'warning',
-        title: product.quantity === 0 ? `${product.name} is out of stock` : `Only ${product.quantity} in stock`,
-        message: product.quantity === 0 ? 'Record a delivery in Inventory to sell it.' : `${product.name} — ${productDetail(product)}`,
+        title:
+          product.quantity === 0
+            ? `${product.name} is out of stock`
+            : `Only ${product.quantity} in stock`,
+        message:
+          product.quantity === 0
+            ? 'Record a delivery in Inventory to sell it.'
+            : `${product.name} — ${productDetail(product)}`,
       });
       return;
     }
@@ -167,14 +202,19 @@ export default function PointOfSale() {
       ? 'Cash received is less than the total due.'
       : null;
 
-  const saleBody = { lines: cart.lines.map((l) => ({ product_id: l.product_id, quantity: l.quantity })) };
+  const saleBody = {
+    lines: cart.lines.map((l) => ({ product_id: l.product_id, quantity: l.quantity })),
+  };
   if (customer) {
     saleBody.customer_id = customer.customer_id;
     saleBody.amount_paid = amountPaidValue ?? 0;
   }
 
   // Ask the server to check the cart during review, so stock and credit problems show before Confirm.
-  const previewBody = phase === 'review' && saleBody.lines.length > 0 && !paymentError ? JSON.stringify(saleBody) : null;
+  const previewBody =
+    phase === 'review' && saleBody.lines.length > 0 && !paymentError
+      ? JSON.stringify(saleBody)
+      : null;
   useEffect(() => {
     setPreview(null);
     if (!previewBody) return undefined;
@@ -203,11 +243,19 @@ export default function PointOfSale() {
 
     try {
       const { data: sale, replayed } = await api.postOnce('/sales', body, cart.checkoutKey);
-      setResult({ sale, change: !customer && cashReceived !== null ? cashReceived - sale.total : null, replayed });
+      setResult({
+        sale,
+        change: !customer && cashReceived !== null ? cashReceived - sale.total : null,
+        replayed,
+      });
       cart.clear();
       setPhase('done');
       if (!shopKnown) reloadShop();
-      notify({ type: 'success', title: `Sale ${sale.bill_no} recorded`, message: money(sale.total) });
+      notify({
+        type: 'success',
+        title: `Sale ${sale.bill_no} recorded`,
+        message: money(sale.total),
+      });
       products.reload();
       customers.reload();
     } catch (err) {
@@ -236,7 +284,11 @@ export default function PointOfSale() {
     }
     setConflict([]);
     setPhase('cart');
-    notify({ type: 'info', title: 'Quantities updated', message: 'Review the cart and checkout again.' });
+    notify({
+      type: 'info',
+      title: 'Quantities updated',
+      message: 'Review the cart and checkout again.',
+    });
   }
 
   const cartPanel = (
@@ -332,7 +384,9 @@ export default function PointOfSale() {
               <EmptyState
                 title="No matching products"
                 message={
-                  counts.all === 0 ? 'Add products in Inventory to start selling.' : 'Try a different title, class level or publisher.'
+                  counts.all === 0
+                    ? 'Add products in Inventory to start selling.'
+                    : 'Try a different title, class level or publisher.'
                 }
                 action={
                   counts.all === 0 ? (
@@ -352,18 +406,29 @@ export default function PointOfSale() {
             ) : (
               <ul className="product-list">
                 {filtered.slice(0, LIST_LIMIT).map((p) => {
-                  const inCart = cart.lines.find((l) => l.product_id === p.product_id)?.quantity ?? 0;
+                  const inCart =
+                    cart.lines.find((l) => l.product_id === p.product_id)?.quantity ?? 0;
                   const out = p.quantity === 0;
                   return (
-                    <li key={p.product_id} className={cx('product-row', out && 'is-out', inCart > 0 && 'in-cart')}>
+                    <li
+                      key={p.product_id}
+                      className={cx('product-row', out && 'is-out', inCart > 0 && 'in-cart')}
+                    >
                       <span className="product-thumb" aria-hidden>
                         {p.type === 'book' ? <BookOpen size={20} /> : <PenLine size={20} />}
                       </span>
                       <span className="product-info">
                         <span className="product-name">{p.name}</span>
                         <span className="product-meta">
-                          {[p.type === 'book' ? p.supplier_name : null, productDetail(p)].filter(Boolean).join(', ')}.{' '}
-                          <span className={cx(p.stock_status !== 'in_stock' && `text-${p.stock_status}`)}>
+                          {[p.type === 'book' ? p.supplier_name : null, productDetail(p)]
+                            .filter(Boolean)
+                            .join(', ')}
+                          .{' '}
+                          <span
+                            className={cx(
+                              p.stock_status !== 'in_stock' && `text-${p.stock_status}`,
+                            )}
+                          >
                             {out ? 'Out of stock' : `Stock: ${p.quantity}`}
                           </span>
                         </span>
@@ -371,7 +436,13 @@ export default function PointOfSale() {
                       </span>
                       <span className="product-actions">
                         {inCart > 0 && <span className="in-cart-badge">{inCart} in cart</span>}
-                        <Button size="sm" icon={Plus} onClick={() => addProduct(p)} disabled={out || phase === 'processing'} aria-label={`Add ${p.name} ${productDetail(p)}`}>
+                        <Button
+                          size="sm"
+                          icon={Plus}
+                          onClick={() => addProduct(p)}
+                          disabled={out || phase === 'processing'}
+                          aria-label={`Add ${p.name} ${productDetail(p)}`}
+                        >
                           Add
                         </Button>
                       </span>
@@ -379,7 +450,10 @@ export default function PointOfSale() {
                   );
                 })}
                 {filtered.length > LIST_LIMIT && (
-                  <li className="list-more">Showing {LIST_LIMIT} of {filtered.length}. Type more of the name to narrow the list.</li>
+                  <li className="list-more">
+                    Showing {LIST_LIMIT} of {filtered.length}. Type more of the name to narrow the
+                    list.
+                  </li>
                 )}
               </ul>
             )}
@@ -401,7 +475,9 @@ export default function PointOfSale() {
         </div>
       )}
 
-      {isPhone && sheetOpen && createPortal(<div className="sheet">{cartPanel}</div>, document.body)}
+      {isPhone &&
+        sheetOpen &&
+        createPortal(<div className="sheet">{cartPanel}</div>, document.body)}
 
       <ConfirmDialog
         open={confirmClear}
@@ -417,7 +493,9 @@ export default function PointOfSale() {
         message={
           <>
             <p className="muted">Remove {plural(cart.count, 'item')} from this cart?</p>
-            <Alert tone="info">{plural(cart.count, 'item')} will be removed. No completed sale will be affected.</Alert>
+            <Alert tone="info">
+              {plural(cart.count, 'item')} will be removed. No completed sale will be affected.
+            </Alert>
           </>
         }
         cancelLabel="Keep items"
@@ -439,10 +517,14 @@ export default function PointOfSale() {
           creditWarning && (
             <>
               <p>
-                {customer?.name} would owe <strong>{money(creditWarning.balance_owed)}</strong>, which is more than their limit of{' '}
+                {customer?.name} would owe <strong>{money(creditWarning.balance_owed)}</strong>,
+                which is more than their limit of{' '}
                 <strong>{money(creditWarning.credit_limit)}</strong>.
               </p>
-              <p className="muted">Current balance: {money(creditWarning.balance_before)}. Confirm only if the shopkeeper approves.</p>
+              <p className="muted">
+                Current balance: {money(creditWarning.balance_before)}. Confirm only if the
+                shopkeeper approves.
+              </p>
             </>
           )
         }
@@ -460,7 +542,11 @@ export default function PointOfSale() {
  */
 function lineProblems(err, items) {
   return err.details
-    .filter((d) => /^lines\.\d+\./.test(d.field ?? '') && ['INSUFFICIENT_STOCK', 'INACTIVE', 'NOT_FOUND'].includes(d.code))
+    .filter(
+      (d) =>
+        /^lines\.\d+\./.test(d.field ?? '') &&
+        ['INSUFFICIENT_STOCK', 'INACTIVE', 'NOT_FOUND'].includes(d.code),
+    )
     .map((d) => {
       const item = items[Number(d.field.split('.')[1])];
       return {
@@ -505,7 +591,13 @@ function CartPanel(props) {
   } = props;
 
   const closeButton = onClose && (
-    <button type="button" className="icon-btn" onClick={onClose} aria-label="Close checkout" disabled={phase === 'processing'}>
+    <button
+      type="button"
+      className="icon-btn"
+      onClick={onClose}
+      aria-label="Close checkout"
+      disabled={phase === 'processing'}
+    >
       <X size={22} />
     </button>
   );
@@ -519,15 +611,20 @@ function CartPanel(props) {
           {closeButton}
         </div>
         <Alert tone="success" title="Transaction confirmed">
-          Receipt {sale.bill_no} is ready.{result.replayed ? ' (It had already been saved — no duplicate was created.)' : ''}
+          Receipt {sale.bill_no} is ready.
+          {result.replayed ? ' (It had already been saved — no duplicate was created.)' : ''}
         </Alert>
         <div className="cart-spacer" />
         <div className="cart-totals">
           <KeyValue label="Receipt" value={sale.bill_no} />
           <KeyValue label="Items sold" value={sale.lines.reduce((n, l) => n + l.quantity, 0)} />
           {sale.customer_name && <KeyValue label="Customer" value={sale.customer_name} />}
-          {sale.balance_due > 0 && <KeyValue label="On credit" value={money(sale.balance_due)} tone="warning" />}
-          {change !== null && change !== undefined && <KeyValue label="Change to give" value={money(change)} tone="success" />}
+          {sale.balance_due > 0 && (
+            <KeyValue label="On credit" value={money(sale.balance_due)} tone="warning" />
+          )}
+          {change !== null && change !== undefined && (
+            <KeyValue label="Change to give" value={money(change)} tone="success" />
+          )}
           <KeyValue label="Total" value={money(sale.total)} strong />
         </div>
         <div className="cart-buttons">
@@ -574,7 +671,10 @@ function CartPanel(props) {
           {closeButton}
         </div>
         <Alert tone="warning" title="Quantity unavailable">
-          {conflict.length === 1 ? 'One selected item has' : `${conflict.length} selected items have`} fewer units available than the requested quantity.
+          {conflict.length === 1
+            ? 'One selected item has'
+            : `${conflict.length} selected items have`}{' '}
+          fewer units available than the requested quantity.
         </Alert>
         <ul className="conflict-list">
           {conflict.map((line) => {
@@ -626,10 +726,12 @@ function CartPanel(props) {
           {closeButton}
         </div>
         <Alert tone="danger" title="Checking transaction" className="alert-icon-wifi">
-          Your connection was interrupted. The transaction may have been recorded. {failure?.message}
+          Your connection was interrupted. The transaction may have been recorded.{' '}
+          {failure?.message}
         </Alert>
         <p className="muted small">
-          Retrying is safe: this checkout has a unique ID, so if the sale was already saved you will get the same receipt instead of a duplicate.
+          Retrying is safe: this checkout has a unique ID, so if the sale was already saved you will
+          get the same receipt instead of a duplicate.
         </p>
         <div className="cart-spacer" />
         <div className="cart-totals">
@@ -656,7 +758,9 @@ function CartPanel(props) {
   return (
     <div className="card cart-card">
       <div className="cart-head">
-        <h2>{isReview ? 'Review sale' : `Current cart (${items.reduce((n, i) => n + i.quantity, 0)})`}</h2>
+        <h2>
+          {isReview ? 'Review sale' : `Current cart (${items.reduce((n, i) => n + i.quantity, 0)})`}
+        </h2>
         <div className="cart-head-actions">
           {!isReview && items.length > 0 && (
             <button type="button" className="link-btn" onClick={onClear}>
@@ -667,8 +771,9 @@ function CartPanel(props) {
         </div>
       </div>
 
-      {isReview && items.length > 0 && (
-        unavailable.length === 0 ? (
+      {isReview &&
+        items.length > 0 &&
+        (unavailable.length === 0 ? (
           <Alert tone="success" title="Stock available">
             {plural(items.length, 'product')} available
           </Alert>
@@ -676,8 +781,7 @@ function CartPanel(props) {
           <Alert tone="warning" title="Check stock">
             {plural(unavailable.length, 'item')} cannot be sold in the requested quantity.
           </Alert>
-        )
-      )}
+        ))}
 
       {items.length === 0 ? (
         <div className="cart-empty">
@@ -703,7 +807,9 @@ function CartPanel(props) {
                   </span>
                 </div>
                 <div className="cart-line-side">
-                  <span className="cart-line-total">{p ? money(p.selling_price * item.quantity) : '—'}</span>
+                  <span className="cart-line-total">
+                    {p ? money(p.selling_price * item.quantity) : '—'}
+                  </span>
                   {isReview ? (
                     <span className="muted small">Qty {item.quantity}</span>
                   ) : (
@@ -713,9 +819,19 @@ function CartPanel(props) {
                         value={item.quantity}
                         min={1}
                         max={p ? Math.max(p.quantity, item.quantity) : item.quantity}
-                        onChange={(q) => cart.setQuantity(item.product_id, Math.min(q, p ? Math.max(p.quantity, 1) : q))}
+                        onChange={(q) =>
+                          cart.setQuantity(
+                            item.product_id,
+                            Math.min(q, p ? Math.max(p.quantity, 1) : q),
+                          )
+                        }
                       />
-                      <button type="button" className="icon-btn icon-btn-sm" onClick={() => cart.remove(item.product_id)} aria-label={`Remove ${p?.name ?? 'item'}`}>
+                      <button
+                        type="button"
+                        className="icon-btn icon-btn-sm"
+                        onClick={() => cart.remove(item.product_id)}
+                        aria-label={`Remove ${p?.name ?? 'item'}`}
+                      >
                         <Trash2 size={16} />
                       </button>
                     </div>
@@ -732,7 +848,13 @@ function CartPanel(props) {
           <SelectField
             label="Customer"
             value={payment.customer_id}
-            onChange={(e) => setPayment((p) => ({ ...p, customer_id: e.target.value, amount_paid: moneyInputValue(total) }))}
+            onChange={(e) =>
+              setPayment((p) => ({
+                ...p,
+                customer_id: e.target.value,
+                amount_paid: moneyInputValue(total),
+              }))
+            }
             placeholder="Walk-in customer"
             options={customers.map((c) => ({
               value: c.customer_id,
@@ -761,7 +883,11 @@ function CartPanel(props) {
               value={payment.cash_received}
               onChange={(e) => setPayment((p) => ({ ...p, cash_received: e.target.value }))}
               error={cashError}
-              hint={cashReceived !== null && cashReceived >= total ? `Change: ${money(cashReceived - total)}` : 'Used to work out the change.'}
+              hint={
+                cashReceived !== null && cashReceived >= total
+                  ? `Change: ${money(cashReceived - total)}`
+                  : 'Used to work out the change.'
+              }
             />
           )}
         </div>
@@ -774,7 +900,8 @@ function CartPanel(props) {
       )}
       {isReview && preview?.needs_confirmation && (
         <Alert tone="warning" title="Over the credit limit">
-          {customer?.name} would owe {money(preview.warnings[0].balance_owed)}; their limit is {money(preview.warnings[0].credit_limit)}.
+          {customer?.name} would owe {money(preview.warnings[0].balance_owed)}; their limit is{' '}
+          {money(preview.warnings[0].credit_limit)}.
         </Alert>
       )}
       {failure && isReview && (
@@ -787,16 +914,33 @@ function CartPanel(props) {
 
       <div className="cart-totals">
         <KeyValue label="Subtotal" value={money(total)} />
-        {isReview && customer && parseMoney(payment.amount_paid) !== null && parseMoney(payment.amount_paid) < total && (
-          <KeyValue label="On credit" value={money(total - parseMoney(payment.amount_paid))} tone="warning" />
-        )}
+        {isReview &&
+          customer &&
+          parseMoney(payment.amount_paid) !== null &&
+          parseMoney(payment.amount_paid) < total && (
+            <KeyValue
+              label="On credit"
+              value={money(total - parseMoney(payment.amount_paid))}
+              tone="warning"
+            />
+          )}
         <KeyValue label={isReview ? 'Total due' : 'Total'} value={money(total)} strong />
       </div>
 
       {isReview ? (
         <div className="cart-buttons">
           <p className="muted small">Check your items and total.</p>
-          <Button block onClick={onConfirm} disabled={items.length === 0 || unavailable.length > 0 || preview?.problems.length > 0 || Boolean(paymentError) || Boolean(cashError)}>
+          <Button
+            block
+            onClick={onConfirm}
+            disabled={
+              items.length === 0 ||
+              unavailable.length > 0 ||
+              preview?.problems.length > 0 ||
+              Boolean(paymentError) ||
+              Boolean(cashError)
+            }
+          >
             Confirm sale
           </Button>
           <Button block variant="secondary" onClick={onBack}>
@@ -810,10 +954,13 @@ function CartPanel(props) {
           </Button>
           {unavailable.length > 0 && (
             <p className="text-danger small">
-              <CircleAlert size={14} aria-hidden /> Some items exceed the stock available. Adjust them before checkout.
+              <CircleAlert size={14} aria-hidden /> Some items exceed the stock available. Adjust
+              them before checkout.
             </p>
           )}
-          {items.length > 0 && unavailable.length === 0 && <p className="muted small">Total includes the selected products.</p>}
+          {items.length > 0 && unavailable.length === 0 && (
+            <p className="muted small">Total includes the selected products.</p>
+          )}
         </div>
       )}
     </div>

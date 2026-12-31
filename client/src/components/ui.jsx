@@ -1,7 +1,17 @@
 // Purpose: Small reusable building blocks (buttons, cards, form fields, status pills, empty and
 // error states) so every page shares one look that matches the wireframes.
 
-import { AlertCircle, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Info, Loader2, SearchX, X } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Info,
+  Loader2,
+  SearchX,
+  X,
+} from 'lucide-react';
 import { useId } from 'react';
 import { STATUS_LABELS, fmtDate } from '../lib/format.js';
 import { useSlidingPill } from '../lib/useSlidingPill.jsx';
@@ -16,16 +26,37 @@ export function cx(...names) {
   return names.filter(Boolean).join(' ');
 }
 
-export function Button({ variant = 'primary', size, icon: Icon, loading = false, block = false, className, children, disabled, type = 'button', ...rest }) {
+export function Button({
+  variant = 'primary',
+  size,
+  icon: Icon,
+  loading = false,
+  block = false,
+  className,
+  children,
+  disabled,
+  type = 'button',
+  ...rest
+}) {
   return (
     <button
       type={type}
-      className={cx('btn', `btn-${variant}`, size && `btn-${size}`, block && 'btn-block', className)}
+      className={cx(
+        'btn',
+        `btn-${variant}`,
+        size && `btn-${size}`,
+        block && 'btn-block',
+        className,
+      )}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...rest}
     >
-      {loading ? <Loader2 className="spin" size={16} aria-hidden /> : Icon ? <Icon size={16} aria-hidden /> : null}
+      {loading ? (
+        <Loader2 className="spin" size={16} aria-hidden />
+      ) : Icon ? (
+        <Icon size={16} aria-hidden />
+      ) : null}
       {children && <span>{children}</span>}
     </button>
   );
@@ -33,13 +64,27 @@ export function Button({ variant = 'primary', size, icon: Icon, loading = false,
 
 export function IconButton({ icon: Icon, label, className, size = 18, ...rest }) {
   return (
-    <button type="button" className={cx('icon-btn', className)} aria-label={label} title={label} {...rest}>
+    <button
+      type="button"
+      className={cx('icon-btn', className)}
+      aria-label={label}
+      title={label}
+      {...rest}
+    >
       <Icon size={size} aria-hidden />
     </button>
   );
 }
 
-export function Card({ title, subtitle, actions, className, children, bodyClassName, as: Tag = 'section' }) {
+export function Card({
+  title,
+  subtitle,
+  actions,
+  className,
+  children,
+  bodyClassName,
+  as: Tag = 'section',
+}) {
   return (
     <Tag className={cx('card', className)}>
       {(title || actions) && (
@@ -63,7 +108,11 @@ export function StatCard({ label, value, hint, tone, icon: Icon, loading }) {
         {Icon && <Icon size={15} aria-hidden />}
         {label}
       </div>
-      {loading ? <div className="skeleton skeleton-stat" /> : <div className="stat-value">{value}</div>}
+      {loading ? (
+        <div className="skeleton skeleton-stat" />
+      ) : (
+        <div className="stat-value">{value}</div>
+      )}
       {hint && <div className="stat-hint">{hint}</div>}
     </div>
   );
@@ -93,7 +142,12 @@ export function Field({ label, hint, error, children, htmlFor, className, requir
       {label && (
         <label className="field-label" htmlFor={htmlFor}>
           {label}
-          {required && <span className="req" aria-hidden> *</span>}
+          {required && (
+            <span className="req" aria-hidden>
+              {' '}
+              *
+            </span>
+          )}
         </label>
       )}
       {children}
@@ -111,11 +165,28 @@ export function Field({ label, hint, error, children, htmlFor, className, requir
 /**
  * Text input with a label. Pass `prefix` (e.g. "GH₵") or `suffix` (e.g. "units") for adornments.
  */
-export function TextField({ label, hint, error, prefix, suffix, className, required, id, ...rest }) {
+export function TextField({
+  label,
+  hint,
+  error,
+  prefix,
+  suffix,
+  className,
+  required,
+  id,
+  ...rest
+}) {
   const autoId = useId();
   const inputId = id ?? autoId;
   return (
-    <Field label={label} hint={hint} error={error} htmlFor={inputId} className={className} required={required}>
+    <Field
+      label={label}
+      hint={hint}
+      error={error}
+      htmlFor={inputId}
+      className={className}
+      required={required}
+    >
       <div className={cx('input-wrap', prefix && 'has-prefix', suffix && 'has-suffix')}>
         {prefix && <span className="input-adorn input-prefix">{prefix}</span>}
         <input id={inputId} className="input" aria-invalid={error ? true : undefined} {...rest} />
@@ -125,12 +196,34 @@ export function TextField({ label, hint, error, prefix, suffix, className, requi
   );
 }
 
-export function SelectField({ label, hint, error, options, placeholder, className, required, id, ...rest }) {
+export function SelectField({
+  label,
+  hint,
+  error,
+  options,
+  placeholder,
+  className,
+  required,
+  id,
+  ...rest
+}) {
   const autoId = useId();
   const inputId = id ?? autoId;
   return (
-    <Field label={label} hint={hint} error={error} htmlFor={inputId} className={className} required={required}>
-      <select id={inputId} className="input select" aria-invalid={error ? true : undefined} {...rest}>
+    <Field
+      label={label}
+      hint={hint}
+      error={error}
+      htmlFor={inputId}
+      className={className}
+      required={required}
+    >
+      <select
+        id={inputId}
+        className="input select"
+        aria-invalid={error ? true : undefined}
+        {...rest}
+      >
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => (
           <option key={o.value} value={o.value} disabled={o.disabled}>
@@ -152,10 +245,28 @@ export function TextAreaField({ label, hint, error, className, id, ...rest }) {
   );
 }
 
-export function SearchInput({ value, onChange, placeholder, className, inputRef, onKeyDown, autoFocus, label = 'Search' }) {
+export function SearchInput({
+  value,
+  onChange,
+  placeholder,
+  className,
+  inputRef,
+  onKeyDown,
+  autoFocus,
+  label = 'Search',
+}) {
   return (
     <div className={cx('search', className)}>
-      <svg className="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <svg
+        className="search-icon"
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        aria-hidden
+      >
         <circle cx="11" cy="11" r="7" />
         <path d="m20 20-3.5-3.5" />
       </svg>
@@ -171,7 +282,12 @@ export function SearchInput({ value, onChange, placeholder, className, inputRef,
         autoFocus={autoFocus}
       />
       {value && (
-        <button type="button" className="search-clear" onClick={() => onChange('')} aria-label="Clear search">
+        <button
+          type="button"
+          className="search-clear"
+          onClick={() => onChange('')}
+          aria-label="Clear search"
+        >
           <X size={16} />
         </button>
       )}
@@ -185,7 +301,12 @@ export function Segmented({ options, value, onChange, className, size, ariaLabel
   return (
     <div
       ref={pill.ref}
-      className={cx('segmented', size && `segmented-${size}`, pill.hasPill && 'has-pill', className)}
+      className={cx(
+        'segmented',
+        size && `segmented-${size}`,
+        pill.hasPill && 'has-pill',
+        className,
+      )}
       role="radiogroup"
       aria-label={ariaLabel}
     >
@@ -222,19 +343,31 @@ const STATUS_TONES = {
 };
 
 export function StatusPill({ status, label }) {
-  return <span className={cx('pill', `pill-${STATUS_TONES[status] ?? 'neutral'}`)}>{label ?? STATUS_LABELS[status] ?? status}</span>;
+  return (
+    <span className={cx('pill', `pill-${STATUS_TONES[status] ?? 'neutral'}`)}>
+      {label ?? STATUS_LABELS[status] ?? status}
+    </span>
+  );
 }
 
 export function Badge({ tone = 'neutral', children }) {
   return <span className={cx('pill', `pill-${tone}`)}>{children}</span>;
 }
 
-const ALERT_ICONS = { success: CheckCircle2, warning: AlertTriangle, danger: AlertCircle, info: Info };
+const ALERT_ICONS = {
+  success: CheckCircle2,
+  warning: AlertTriangle,
+  danger: AlertCircle,
+  info: Info,
+};
 
 export function Alert({ tone = 'info', title, children, className, action }) {
   const Icon = ALERT_ICONS[tone];
   return (
-    <div className={cx('alert', `alert-${tone}`, className)} role={tone === 'danger' ? 'alert' : 'status'}>
+    <div
+      className={cx('alert', `alert-${tone}`, className)}
+      role={tone === 'danger' ? 'alert' : 'status'}
+    >
       <Icon size={18} className="alert-icon" aria-hidden />
       <div className="alert-body">
         {title && <div className="alert-title">{title}</div>}
@@ -296,7 +429,11 @@ export function SkeletonRows({ rows = 5 }) {
 
 export function Pagination({ page, pageCount, onPage, total, pageSize }) {
   if (pageCount <= 1) {
-    return total !== undefined ? <p className="table-foot">Showing {total} of {total}</p> : null;
+    return total !== undefined ? (
+      <p className="table-foot">
+        Showing {total} of {total}
+      </p>
+    ) : null;
   }
   const start = (page - 1) * pageSize + 1;
   const end = Math.min(total, page * pageSize);
@@ -306,11 +443,21 @@ export function Pagination({ page, pageCount, onPage, total, pageSize }) {
         Showing {start}–{end} of {total}
       </span>
       <div className="pagination-buttons">
-        <IconButton icon={ChevronLeft} label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} />
+        <IconButton
+          icon={ChevronLeft}
+          label="Previous page"
+          disabled={page <= 1}
+          onClick={() => onPage(page - 1)}
+        />
         <span className="pagination-page">
           {page} / {pageCount}
         </span>
-        <IconButton icon={ChevronRight} label="Next page" disabled={page >= pageCount} onClick={() => onPage(page + 1)} />
+        <IconButton
+          icon={ChevronRight}
+          label="Next page"
+          disabled={page >= pageCount}
+          onClick={() => onPage(page + 1)}
+        />
       </div>
     </div>
   );
@@ -320,7 +467,12 @@ export function Toggle({ checked, onChange, label, description }) {
   const id = useId();
   return (
     <label className="toggle" htmlFor={id}>
-      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       <span className="toggle-track" aria-hidden>
         <span className="toggle-thumb" />
       </span>
@@ -336,7 +488,12 @@ export function Toggle({ checked, onChange, label, description }) {
 export function Stepper({ value, onChange, min = 0, max = Infinity, label }) {
   return (
     <div className="stepper" role="group" aria-label={label}>
-      <button type="button" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label="Decrease">
+      <button
+        type="button"
+        onClick={() => onChange(Math.max(min, value - 1))}
+        disabled={value <= min}
+        aria-label="Decrease"
+      >
         −
       </button>
       <input
@@ -349,7 +506,12 @@ export function Stepper({ value, onChange, min = 0, max = Infinity, label }) {
           if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
         }}
       />
-      <button type="button" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label="Increase">
+      <button
+        type="button"
+        onClick={() => onChange(Math.min(max, value + 1))}
+        disabled={value >= max}
+        aria-label="Increase"
+      >
         +
       </button>
     </div>

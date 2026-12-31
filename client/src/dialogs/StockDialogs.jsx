@@ -6,9 +6,25 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client.js';
 import { listAll } from '../api/shop.js';
 import { Dialog } from '../components/Dialog.jsx';
-import { Alert, Button, KeyValue, SelectField, Segmented, Spinner, TextField } from '../components/ui.jsx';
+import {
+  Alert,
+  Button,
+  KeyValue,
+  SelectField,
+  Segmented,
+  Spinner,
+  TextField,
+} from '../components/ui.jsx';
 import { useApp } from '../context/AppContext.jsx';
-import { ADJUSTMENT_REASONS, money, moneyInputValue, parseIntSafe, parseMoney, productLabel, todayKey } from '../lib/format.js';
+import {
+  ADJUSTMENT_REASONS,
+  money,
+  moneyInputValue,
+  parseIntSafe,
+  parseMoney,
+  productLabel,
+  todayKey,
+} from '../lib/format.js';
 import { useApi, useSubmitKey } from '../lib/hooks.js';
 
 export function AdjustStockDialog({ open, onClose, product, onSaved }) {
@@ -51,7 +67,11 @@ export function AdjustStockDialog({ open, onClose, product, onSaved }) {
         { product_id: product.product_id, quantity: signed, reason: form.reason },
         submitKey.current,
       );
-      notify({ type: 'success', title: 'Stock adjusted', message: `${product.name}: ${signed > 0 ? '+' : '−'}${Math.abs(signed)} units` });
+      notify({
+        type: 'success',
+        title: 'Stock adjusted',
+        message: `${product.name}: ${signed > 0 ? '+' : '−'}${Math.abs(signed)} units`,
+      });
       onSaved?.(saved);
       onClose();
     } catch (err) {
@@ -68,7 +88,11 @@ export function AdjustStockDialog({ open, onClose, product, onSaved }) {
       onClose={onClose}
       busy={saving}
       title={step === 'form' ? `Adjust stock — ${product.name}` : 'Review stock adjustment'}
-      subtitle={step === 'form' ? 'Update available stock for damage, loss or a stocktake.' : 'Stock adjustment details'}
+      subtitle={
+        step === 'form'
+          ? 'Update available stock for damage, loss or a stocktake.'
+          : 'Stock adjustment details'
+      }
       footer={
         step === 'form' ? (
           <>
@@ -99,12 +123,23 @@ export function AdjustStockDialog({ open, onClose, product, onSaved }) {
             if (canReview) setStep('review');
           }}
         >
-          <TextField label="Current quantity" value={`${product.quantity} units`} readOnly disabled />
+          <TextField
+            label="Current quantity"
+            value={`${product.quantity} units`}
+            readOnly
+            disabled
+          />
           <Field2 label="Adjustment type">
             <Segmented
               ariaLabel="Adjustment type"
               value={form.direction}
-              onChange={(direction) => setForm((f) => ({ ...f, direction, reason: direction === 'increase' ? 'stocktake' : 'damaged' }))}
+              onChange={(direction) =>
+                setForm((f) => ({
+                  ...f,
+                  direction,
+                  reason: direction === 'increase' ? 'stocktake' : 'damaged',
+                }))
+              }
               options={[
                 { value: 'decrease', label: 'Decrease stock' },
                 { value: 'increase', label: 'Increase stock' },
@@ -125,7 +160,11 @@ export function AdjustStockDialog({ open, onClose, product, onSaved }) {
             value={form.reason}
             onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
             // Why: Damaged or lost copies can only lower the count.
-            options={form.direction === 'increase' ? ADJUSTMENT_REASONS.filter((r) => r.value === 'stocktake') : ADJUSTMENT_REASONS}
+            options={
+              form.direction === 'increase'
+                ? ADJUSTMENT_REASONS.filter((r) => r.value === 'stocktake')
+                : ADJUSTMENT_REASONS
+            }
           />
           {canReview && (
             <Alert tone="warning">
@@ -138,7 +177,10 @@ export function AdjustStockDialog({ open, onClose, product, onSaved }) {
       ) : (
         <div className="review-list">
           <KeyValue label="Product" value={productLabel(product)} />
-          <KeyValue label="Adjustment" value={`${signed > 0 ? '+' : '−'}${Math.abs(signed)} copies`} />
+          <KeyValue
+            label="Adjustment"
+            value={`${signed > 0 ? '+' : '−'}${Math.abs(signed)} copies`}
+          />
           <KeyValue label="New quantity" value={`${newQuantity} units`} strong />
           <KeyValue label="Reason" value={reasonLabel} />
           <KeyValue label="Value at cost" value={money(Math.abs(signed) * product.latest_cost)} />
@@ -162,7 +204,10 @@ export function DeliveryDialog({ open, onClose, supplierId: initialSupplier, pro
   const lists = useApi(
     () =>
       open
-        ? Promise.all([listAll('/suppliers', { active: true }), listAll('/products', { active: true })]).then(([suppliers, products]) => ({
+        ? Promise.all([
+            listAll('/suppliers', { active: true }),
+            listAll('/products', { active: true }),
+          ]).then(([suppliers, products]) => ({
             suppliers: suppliers.sort((a, b) => a.name.localeCompare(b.name)),
             products,
           }))
@@ -184,11 +229,20 @@ export function DeliveryDialog({ open, onClose, supplierId: initialSupplier, pro
       const p = lists.data.products.find((x) => x.product_id === productId);
       if (p) {
         supplier = p.supplier_id;
-        initialLines.push({ key: 1, product_id: p.product_id, quantity: '', unit_cost: moneyInputValue(p.latest_cost) });
+        initialLines.push({
+          key: 1,
+          product_id: p.product_id,
+          quantity: '',
+          unit_cost: moneyInputValue(p.latest_cost),
+        });
       }
     }
     setSupplierId(supplier);
-    setLines(initialLines.length ? initialLines : [{ key: 1, product_id: '', quantity: '', unit_cost: '' }]);
+    setLines(
+      initialLines.length
+        ? initialLines
+        : [{ key: 1, product_id: '', quantity: '', unit_cost: '' }],
+    );
     setDate(todayKey());
     setError(null);
   }, [open, lists.data, initialSupplier, productId]);
@@ -205,9 +259,12 @@ export function DeliveryDialog({ open, onClose, supplierId: initialSupplier, pro
   }));
   const valid = parsed.filter((l) => l.product_id && l.qty > 0 && l.cost !== null);
   const total = valid.reduce((sum, l) => sum + l.qty * l.cost, 0);
-  const duplicates = new Set(parsed.map((l) => l.product_id).filter(Boolean)).size !== parsed.filter((l) => l.product_id).length;
+  const duplicates =
+    new Set(parsed.map((l) => l.product_id).filter(Boolean)).size !==
+    parsed.filter((l) => l.product_id).length;
   const incomplete = parsed.some((l) => l.product_id && (!(l.qty > 0) || l.cost === null));
-  const canSave = supplierId && valid.length > 0 && !duplicates && !incomplete && date <= todayKey();
+  const canSave =
+    supplierId && valid.length > 0 && !duplicates && !incomplete && date <= todayKey();
 
   function updateLine(key, field, value) {
     setLines((current) =>
@@ -233,12 +290,20 @@ export function DeliveryDialog({ open, onClose, supplierId: initialSupplier, pro
           supplier_id: supplierId,
           // Why: Leave today's date out so the server records the exact time.
           delivered_at: date === todayKey() ? undefined : date,
-          lines: valid.map((l) => ({ product_id: l.product_id, quantity: l.qty, unit_cost: l.cost })),
+          lines: valid.map((l) => ({
+            product_id: l.product_id,
+            quantity: l.qty,
+            unit_cost: l.cost,
+          })),
         },
         submitKey.current,
       );
       const units = saved.lines.reduce((sum, l) => sum + l.quantity, 0);
-      notify({ type: 'success', title: 'Delivery recorded', message: `${units} units · ${money(saved.total)}` });
+      notify({
+        type: 'success',
+        title: 'Delivery recorded',
+        message: `${units} units · ${money(saved.total)}`,
+      });
       onSaved?.(saved);
       onClose();
     } catch (err) {
@@ -297,7 +362,9 @@ export function DeliveryDialog({ open, onClose, supplierId: initialSupplier, pro
             />
           </div>
           {supplierId && supplierProducts.length === 0 && (
-            <Alert tone="info">This publisher has no products yet. Add a product in Inventory first.</Alert>
+            <Alert tone="info">
+              This publisher has no products yet. Add a product in Inventory first.
+            </Alert>
           )}
           {supplierId && supplierProducts.length > 0 && (
             <div className="line-editor">
@@ -342,7 +409,9 @@ export function DeliveryDialog({ open, onClose, supplierId: initialSupplier, pro
                     type="button"
                     className="icon-btn"
                     aria-label="Remove line"
-                    onClick={() => setLines((c) => (c.length > 1 ? c.filter((l) => l.key !== line.key) : c))}
+                    onClick={() =>
+                      setLines((c) => (c.length > 1 ? c.filter((l) => l.key !== line.key) : c))
+                    }
                     disabled={lines.length === 1}
                   >
                     <Trash2 size={16} />
@@ -353,14 +422,27 @@ export function DeliveryDialog({ open, onClose, supplierId: initialSupplier, pro
                 variant="ghost"
                 size="sm"
                 icon={Plus}
-                onClick={() => setLines((c) => [...c, { key: Date.now(), product_id: '', quantity: '', unit_cost: '' }])}
+                onClick={() =>
+                  setLines((c) => [
+                    ...c,
+                    { key: Date.now(), product_id: '', quantity: '', unit_cost: '' },
+                  ])
+                }
               >
                 Add line
               </Button>
             </div>
           )}
-          {duplicates && <Alert tone="warning">Each product can appear only once — combine the quantities.</Alert>}
-          {incomplete && !duplicates && <Alert tone="warning">Enter a quantity above 0 and a unit cost for every chosen product.</Alert>}
+          {duplicates && (
+            <Alert tone="warning">
+              Each product can appear only once — combine the quantities.
+            </Alert>
+          )}
+          {incomplete && !duplicates && (
+            <Alert tone="warning">
+              Enter a quantity above 0 and a unit cost for every chosen product.
+            </Alert>
+          )}
           {error && <Alert tone="danger">{error}</Alert>}
         </div>
       )}

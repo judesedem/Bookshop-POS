@@ -55,7 +55,10 @@ test('money writes carry their key and report a replay', async () => {
   answer(() => ({ status: requests.length === 1 ? 201 : 200, body: { data: { sale_id: '1' } } }));
   const first = await api.postOnce('/sales', {}, 'key-1');
   const retry = await api.postOnce('/sales', {}, 'key-1');
-  assert.deepEqual(requests.map((r) => r.headers['Idempotency-Key']), ['key-1', 'key-1']);
+  assert.deepEqual(
+    requests.map((r) => r.headers['Idempotency-Key']),
+    ['key-1', 'key-1'],
+  );
   assert.equal(first.replayed, false);
   assert.equal(retry.replayed, true);
   assert.throws(() => api.postOnce('/sales', {}, null), /needs an Idempotency-Key/);
@@ -65,7 +68,10 @@ test('no answer from the server counts as uncertain', async () => {
   globalThis.fetch = async () => {
     throw new TypeError('failed');
   };
-  await assert.rejects(api.postOnce('/sales', {}, 'k'), (err) => err.isUncertain && err.code === 'NETWORK_ERROR');
+  await assert.rejects(
+    api.postOnce('/sales', {}, 'k'),
+    (err) => err.isUncertain && err.code === 'NETWORK_ERROR',
+  );
 });
 
 test('listAll reads every page in order', async () => {
@@ -81,40 +87,74 @@ test('a supplier missing from the balances list is settled', async () => {
     const data = url.includes('/suppliers/balances')
       ? [{ supplier_id: 'a', balance_owed: 700 }]
       : url.includes('/suppliers')
-        ? [{ supplier_id: 'b', name: 'B' }, { supplier_id: 'a', name: 'A' }]
+        ? [
+            { supplier_id: 'b', name: 'B' },
+            { supplier_id: 'a', name: 'A' },
+          ]
         : [{ supplier_id: 'a', quantity: 3, latest_cost: 100, active: true }];
     return { body: { data, meta: { total_pages: 1 } } };
   });
   const [a, b] = await loadSuppliers();
-  assert.deepEqual([a.name, a.balance, a.status, a.titles, a.stock_value], ['A', 700, 'open', 1, 300]);
+  assert.deepEqual(
+    [a.name, a.balance, a.status, a.titles, a.stock_value],
+    ['A', 700, 'open', 1, 300],
+  );
   assert.deepEqual([b.name, b.balance, b.status], ['B', 0, 'settled']);
 });
 
 test('the ledger runs oldest first with a running balance', () => {
   const ledger = buildLedger(
     {
-      deliveries: [{ delivery_id: 'd', delivered_at: '2026-12-01T08:00:00.000Z', total: 1000, lines: [{ product_id: 'p', quantity: 10 }] }],
-      payments: [{ payment_id: 'm', paid_at: '2026-12-03T08:00:00.000Z', amount: 300, note: 'MoMo' }],
-      returns: [{ return_id: 'r', returned_at: '2026-12-02T08:00:00.000Z', product_id: 'p', quantity: 2, total: 200, reason: 'Damaged' }],
+      deliveries: [
+        {
+          delivery_id: 'd',
+          delivered_at: '2026-12-01T08:00:00.000Z',
+          total: 1000,
+          lines: [{ product_id: 'p', quantity: 10 }],
+        },
+      ],
+      payments: [
+        { payment_id: 'm', paid_at: '2026-12-03T08:00:00.000Z', amount: 300, note: 'MoMo' },
+      ],
+      returns: [
+        {
+          return_id: 'r',
+          returned_at: '2026-12-02T08:00:00.000Z',
+          product_id: 'p',
+          quantity: 2,
+          total: 200,
+          reason: 'Damaged',
+        },
+      ],
     },
     () => 'Maths',
   );
-  assert.deepEqual(ledger.map((e) => [e.type, e.amount, e.balance]), [
-    ['delivery', 1000, 1000],
-    ['return', -200, 800],
-    ['payment', -300, 500],
-  ]);
+  assert.deepEqual(
+    ledger.map((e) => [e.type, e.amount, e.balance]),
+    [
+      ['delivery', 1000, 1000],
+      ['return', -200, 800],
+      ['payment', -300, 500],
+    ],
+  );
 });
 
 test('sale status and net total follow its returns', () => {
   const sale = { total: 900, voided: false, lines: [{ quantity: 2 }, { quantity: 1 }] };
   assert.equal(summariseSale(sale, []).status, 'completed');
   assert.deepEqual(
-    [summariseSale(sale, [{ quantity: 1, refund_total: 300 }])].map((s) => [s.status, s.net_total, s.units]),
+    [summariseSale(sale, [{ quantity: 1, refund_total: 300 }])].map((s) => [
+      s.status,
+      s.net_total,
+      s.units,
+    ]),
     [['partially_returned', 600, 3]],
   );
   assert.equal(summariseSale(sale, [{ quantity: 3, refund_total: 900 }]).status, 'returned');
-  assert.equal(summariseSale({ ...sale, voided: true }, [{ quantity: 3, refund_total: 900 }]).status, 'voided');
+  assert.equal(
+    summariseSale({ ...sale, voided: true }, [{ quantity: 3, refund_total: 900 }]).status,
+    'voided',
+  );
 });
 
 test('breakdown totals rows by group, highest revenue first', () => {
@@ -123,15 +163,28 @@ test('breakdown totals rows by group, highest revenue first', () => {
     { type: 'book', units: 2, revenue: 50, profit: 5 },
     { type: 'pen', units: 1, revenue: 10, profit: 1 },
   ];
-  assert.deepEqual(breakdown(rows, (r) => ({ key: r.type, label: r.type })).map((g) => [g.key, g.units, g.revenue]), [
-    ['book', 2, 50],
-    ['pen', 2, 20],
-  ]);
+  assert.deepEqual(
+    breakdown(rows, (r) => ({ key: r.type, label: r.type })).map((g) => [
+      g.key,
+      g.units,
+      g.revenue,
+    ]),
+    [
+      ['book', 2, 50],
+      ['pen', 2, 20],
+    ],
+  );
 });
 
 test('errors are worded for the shopkeeper', () => {
-  assert.match(errorText(409, { details: [{ code: 'INSUFFICIENT_STOCK', requested: 4, available: 3 }] }), /4 requested, 3 available/);
-  assert.match(errorText(400, { details: [{ code: 'INACTIVE', field: 'lines.0.product_id' }] }), /chosen product is hidden/);
+  assert.match(
+    errorText(409, { details: [{ code: 'INSUFFICIENT_STOCK', requested: 4, available: 3 }] }),
+    /4 requested, 3 available/,
+  );
+  assert.match(
+    errorText(400, { details: [{ code: 'INACTIVE', field: 'lines.0.product_id' }] }),
+    /chosen product is hidden/,
+  );
   assert.match(errorText(429, {}), /Wait a minute/);
 });
 

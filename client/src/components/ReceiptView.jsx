@@ -9,7 +9,10 @@ export function ReceiptView({ sale, compact = false, footerOverride }) {
   const { settings } = useApp();
   const { shop } = sale;
   return (
-    <article className={cx('receipt', compact && 'receipt-compact')} aria-label={`Receipt ${sale.bill_no}`}>
+    <article
+      className={cx('receipt', compact && 'receipt-compact')}
+      aria-label={`Receipt ${sale.bill_no}`}
+    >
       <header className="receipt-head">
         <div className="receipt-shop">{shop.name}</div>
         {shop.address && <div className="receipt-meta">{shop.address}</div>}
@@ -17,7 +20,9 @@ export function ReceiptView({ sale, compact = false, footerOverride }) {
         <div className="receipt-meta">
           Receipt {sale.bill_no} · {fmtDateTime(sale.sold_at)}
         </div>
-        {sale.voided && <div className="receipt-returned strong">VOIDED {fmtDateTime(sale.voided_at)}</div>}
+        {sale.voided && (
+          <div className="receipt-returned strong">VOIDED {fmtDateTime(sale.voided_at)}</div>
+        )}
       </header>
 
       <table className="receipt-lines">
@@ -33,9 +38,20 @@ export function ReceiptView({ sale, compact = false, footerOverride }) {
             <tr key={item.product_id}>
               <td>
                 {item.product_name}
-                {(item.detail || item.variant) && <span className="receipt-detail"> {[item.detail, item.variant].filter(Boolean).join(' · ')}</span>}
-                {!compact && item.quantity > 1 && <span className="receipt-detail block">{item.quantity} × {money(item.unit_price)}</span>}
-                {item.returned_quantity > 0 && <span className="receipt-returned block">{item.returned_quantity} returned</span>}
+                {(item.detail || item.variant) && (
+                  <span className="receipt-detail">
+                    {' '}
+                    {[item.detail, item.variant].filter(Boolean).join(' · ')}
+                  </span>
+                )}
+                {!compact && item.quantity > 1 && (
+                  <span className="receipt-detail block">
+                    {item.quantity} × {money(item.unit_price)}
+                  </span>
+                )}
+                {item.returned_quantity > 0 && (
+                  <span className="receipt-returned block">{item.returned_quantity} returned</span>
+                )}
               </td>
               <td className="num">{item.quantity}</td>
               <td className="num">{money(item.line_total)}</td>
@@ -76,7 +92,9 @@ export function ReceiptView({ sale, compact = false, footerOverride }) {
           <span>{money(sale.balance_due)}</span>
         </div>
       )}
-      <footer className="receipt-foot">{(footerOverride ?? settings.receipt_footer) || 'Thank you for shopping with us.'}</footer>
+      <footer className="receipt-foot">
+        {(footerOverride ?? settings.receipt_footer) || 'Thank you for shopping with us.'}
+      </footer>
     </article>
   );
 }

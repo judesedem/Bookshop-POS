@@ -6,7 +6,16 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { loadSale } from '../api/shop.js';
 import { ReceiptView } from '../components/ReceiptView.jsx';
-import { Alert, Button, Card, ErrorState, KeyValue, PageHeader, SkeletonRows, StatusPill } from '../components/ui.jsx';
+import {
+  Alert,
+  Button,
+  Card,
+  ErrorState,
+  KeyValue,
+  PageHeader,
+  SkeletonRows,
+  StatusPill,
+} from '../components/ui.jsx';
 import { SaleReturnDialog, ShareReceiptDialog } from '../dialogs/SalesDialogs.jsx';
 import { fmtDate, fmtDateTime, money } from '../lib/format.js';
 import { useApi } from '../lib/hooks.js';
@@ -62,7 +71,13 @@ export default function Receipt() {
                 {data.status === 'completed' ? (
                   <Alert tone="success" title="Receipt ready" />
                 ) : (
-                  <Alert tone="warning" title={{ voided: 'Sale voided', returned: 'All items returned' }[data.status] ?? 'Some items returned'}>
+                  <Alert
+                    tone="warning"
+                    title={
+                      { voided: 'Sale voided', returned: 'All items returned' }[data.status] ??
+                      'Some items returned'
+                    }
+                  >
                     Refunded {money(data.refunded)}.
                   </Alert>
                 )}
@@ -73,8 +88,20 @@ export default function Receipt() {
                   {data.customer_name && <KeyValue label="Customer" value={data.customer_name} />}
                   <KeyValue label="Status" value={<StatusPill status={data.status} />} />
                   <KeyValue label="Net total" value={money(data.net_total)} strong />
-                  {data.balance_due > 0 && !data.voided && <KeyValue label="Sold on credit" value={money(data.balance_due)} tone="warning" />}
-                  {data.customer_balance > 0 && <KeyValue label="Customer owes now" value={money(data.customer_balance)} tone="warning" />}
+                  {data.balance_due > 0 && !data.voided && (
+                    <KeyValue
+                      label="Sold on credit"
+                      value={money(data.balance_due)}
+                      tone="warning"
+                    />
+                  )}
+                  {data.customer_balance > 0 && (
+                    <KeyValue
+                      label="Customer owes now"
+                      value={money(data.customer_balance)}
+                      tone="warning"
+                    />
+                  )}
                 </div>
                 <Button block icon={Printer} onClick={() => window.print()}>
                   Print receipt
@@ -82,7 +109,13 @@ export default function Receipt() {
                 <Button block variant="secondary" icon={Share2} onClick={() => setDialog('share')}>
                   Share digital receipt
                 </Button>
-                <Button block variant="ghost" icon={RotateCcw} onClick={() => setDialog('return')} disabled={data.items.every((i) => i.returnable_quantity === 0)}>
+                <Button
+                  block
+                  variant="ghost"
+                  icon={RotateCcw}
+                  onClick={() => setDialog('return')}
+                  disabled={data.items.every((i) => i.returnable_quantity === 0)}
+                >
                   Record customer return
                 </Button>
                 {data.returns.length > 0 && (
@@ -103,7 +136,10 @@ export default function Receipt() {
                     </ul>
                   </div>
                 )}
-                <p className="muted small">No customer personal information is included unless needed for the chosen delivery method.</p>
+                <p className="muted small">
+                  No customer personal information is included unless needed for the chosen delivery
+                  method.
+                </p>
               </div>
             )}
           </Card>
@@ -111,7 +147,12 @@ export default function Receipt() {
       )}
 
       <ShareReceiptDialog open={dialog === 'share'} sale={data} onClose={() => setDialog(null)} />
-      <SaleReturnDialog open={dialog === 'return'} sale={data} onClose={() => setDialog(null)} onSaved={sale.reload} />
+      <SaleReturnDialog
+        open={dialog === 'return'}
+        sale={data}
+        onClose={() => setDialog(null)}
+        onSaved={sale.reload}
+      />
     </>
   );
 }

@@ -39,8 +39,9 @@ export function useApi(loader, deps) {
 
   useEffect(() => {
     reload();
-    // Why: The caller lists exactly which values should trigger a reload.
-  }, deps); // deps are provided by the caller
+    // Why: The caller lists exactly which values should trigger a reload, so ESLint cannot check them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
 
   return { data, error, loading, reload, setData };
 }

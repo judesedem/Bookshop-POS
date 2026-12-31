@@ -6,9 +6,20 @@ import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, cx } from './ui.jsx';
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Dialog({ open, onClose, title, subtitle, children, footer, size = 'md', busy = false, className }) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  size = 'md',
+  busy = false,
+  className,
+}) {
   const titleId = useId();
   const panelRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -25,7 +36,9 @@ export function Dialog({ open, onClose, title, subtitle, children, footer, size 
     const timer = setTimeout(() => {
       const panel = panelRef.current;
       if (!panel) return;
-      const field = panel.querySelector('input:not([type=hidden]):not([disabled]), select, textarea');
+      const field = panel.querySelector(
+        'input:not([type=hidden]):not([disabled]), select, textarea',
+      );
       (field ?? panel).focus();
     }, 30);
 
@@ -35,7 +48,9 @@ export function Dialog({ open, onClose, title, subtitle, children, footer, size 
         onCloseRef.current?.();
       }
       if (e.key === 'Tab' && panelRef.current) {
-        const items = [...panelRef.current.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+        const items = [...panelRef.current.querySelectorAll(FOCUSABLE)].filter(
+          (el) => el.offsetParent !== null,
+        );
         if (items.length === 0) return;
         const first = items[0];
         const last = items[items.length - 1];
@@ -69,7 +84,14 @@ export function Dialog({ open, onClose, title, subtitle, children, footer, size 
         if (e.target === e.currentTarget && !busy) onClose?.();
       }}
     >
-      <div ref={panelRef} className={cx('dialog', `dialog-${size}`, className)} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+      <div
+        ref={panelRef}
+        className={cx('dialog', `dialog-${size}`, className)}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+      >
         <header className="dialog-header">
           <div>
             <h2 id={titleId} className="dialog-title">
@@ -77,7 +99,13 @@ export function Dialog({ open, onClose, title, subtitle, children, footer, size 
             </h2>
             {subtitle && <p className="dialog-subtitle">{subtitle}</p>}
           </div>
-          <button type="button" className="icon-btn dialog-close" onClick={onClose} aria-label="Close" disabled={busy}>
+          <button
+            type="button"
+            className="icon-btn dialog-close"
+            onClick={onClose}
+            aria-label="Close"
+            disabled={busy}
+          >
             <X size={20} />
           </button>
         </header>
@@ -90,7 +118,17 @@ export function Dialog({ open, onClose, title, subtitle, children, footer, size 
 }
 
 /** Simple yes/no confirmation dialog. */
-export function ConfirmDialog({ open, onClose, onConfirm, title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel', tone = 'primary', busy }) {
+export function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  message,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  tone = 'primary',
+  busy,
+}) {
   return (
     <Dialog
       open={open}

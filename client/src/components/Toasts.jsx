@@ -13,13 +13,22 @@ export function Toasts() {
       {toasts.map((toast) => {
         const Icon = ICONS[toast.type] ?? Info;
         return (
-          <div key={toast.id} className={cx('toast', `toast-${toast.type}`)} role={toast.type === 'error' ? 'alert' : 'status'}>
+          <div
+            key={toast.id}
+            className={cx('toast', `toast-${toast.type}`)}
+            role={toast.type === 'error' ? 'alert' : 'status'}
+          >
             <Icon size={18} className="toast-icon" aria-hidden />
             <div className="toast-body">
               <div className="toast-title">{toast.title}</div>
               {toast.message && <div className="toast-message">{toast.message}</div>}
             </div>
-            <button type="button" className="toast-close" onClick={() => dismissToast(toast.id)} aria-label="Dismiss">
+            <button
+              type="button"
+              className="toast-close"
+              onClick={() => dismissToast(toast.id)}
+              aria-label="Dismiss"
+            >
               <X size={16} />
             </button>
           </div>

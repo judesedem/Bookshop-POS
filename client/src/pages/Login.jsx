@@ -44,7 +44,11 @@ export default function Login() {
           <h1>{settings.shop_name}</h1>
           <p className="muted">Log in to open the till</p>
         </div>
-        {expired && !error && <Alert tone="info">Your session has ended. Log in again to continue; your cart is still saved.</Alert>}
+        {expired && !error && (
+          <Alert tone="info">
+            Your session has ended. Log in again to continue; your cart is still saved.
+          </Alert>
+        )}
         {error && <Alert tone="danger">{error}</Alert>}
         <TextField
           label="Username"
@@ -65,7 +69,12 @@ export default function Login() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <button type="button" className="icon-btn icon-btn-sm" onClick={() => setVisible((v) => !v)} aria-label={visible ? 'Hide password' : 'Show password'}>
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            onClick={() => setVisible((v) => !v)}
+            aria-label={visible ? 'Hide password' : 'Show password'}
+          >
             {visible ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
         </div>

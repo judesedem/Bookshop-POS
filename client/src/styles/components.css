@@ -35,7 +35,11 @@
 
 .btn-primary {
   background-color: var(--btn-primary-bottom);
-  background-image: linear-gradient(180deg, var(--btn-primary-top) 0%, var(--btn-primary-bottom) 100%);
+  background-image: linear-gradient(
+    180deg,
+    var(--btn-primary-top) 0%,
+    var(--btn-primary-bottom) 100%
+  );
   border-color: var(--btn-primary-edge);
   color: var(--primary-text);
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
@@ -45,7 +49,11 @@
     var(--raise-sm);
 }
 .btn-primary:hover:not(:disabled) {
-  background-image: linear-gradient(180deg, var(--btn-primary-hover-top) 0%, var(--btn-primary-hover-bottom) 100%);
+  background-image: linear-gradient(
+    180deg,
+    var(--btn-primary-hover-top) 0%,
+    var(--btn-primary-hover-bottom) 100%
+  );
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 0 -2px 0 rgba(0, 0, 0, 0.18),
@@ -84,7 +92,11 @@
 
 .btn-danger {
   background-color: var(--btn-danger-bottom);
-  background-image: linear-gradient(180deg, var(--btn-danger-top) 0%, var(--btn-danger-bottom) 100%);
+  background-image: linear-gradient(
+    180deg,
+    var(--btn-danger-top) 0%,
+    var(--btn-danger-bottom) 100%
+  );
   border-color: #8a1810;
   color: #fff;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
@@ -277,7 +289,12 @@
 /* Skeletons and loading */
 .skeleton {
   border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%);
+  background: linear-gradient(
+    90deg,
+    var(--surface-3) 25%,
+    var(--surface-2) 50%,
+    var(--surface-3) 75%
+  );
   background-size: 200% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
 }
@@ -601,7 +618,11 @@
 }
 .segment.is-active {
   background-color: var(--btn-primary-bottom);
-  background-image: linear-gradient(180deg, var(--btn-primary-top) 0%, var(--btn-primary-bottom) 100%);
+  background-image: linear-gradient(
+    180deg,
+    var(--btn-primary-top) 0%,
+    var(--btn-primary-bottom) 100%
+  );
   border-color: var(--btn-primary-edge);
   color: var(--primary-text);
   font-weight: 600;
@@ -661,7 +682,11 @@
 .segmented > .pill-indicator {
   border-radius: 999px;
   background-color: var(--btn-primary-bottom);
-  background-image: linear-gradient(180deg, var(--btn-primary-top) 0%, var(--btn-primary-bottom) 100%);
+  background-image: linear-gradient(
+    180deg,
+    var(--btn-primary-top) 0%,
+    var(--btn-primary-bottom) 100%
+  );
   border: 1px solid var(--btn-primary-edge);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),

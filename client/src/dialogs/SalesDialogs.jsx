@@ -4,9 +4,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import { Dialog } from '../components/Dialog.jsx';
-import { Alert, Button, SelectField, Segmented, Stepper, TextField, Toggle } from '../components/ui.jsx';
+import {
+  Alert,
+  Button,
+  SelectField,
+  Segmented,
+  Stepper,
+  TextField,
+  Toggle,
+} from '../components/ui.jsx';
 import { useApp } from '../context/AppContext.jsx';
-import { fmtDateTime, isPhone, money, moneyInputValue, parseMoney, plural, shiftDay, todayKey, uuid } from '../lib/format.js';
+import {
+  fmtDateTime,
+  isPhone,
+  money,
+  moneyInputValue,
+  parseMoney,
+  plural,
+  shiftDay,
+  todayKey,
+  uuid,
+} from '../lib/format.js';
 import { useSubmitKey } from '../lib/hooks.js';
 
 /**
@@ -26,13 +44,18 @@ export function receiptText(sale, settings) {
     `Receipt ${sale.bill_no}`,
     fmtDateTime(sale.sold_at),
     '',
-    ...sale.items.map((i) => `${i.quantity} × ${i.product_name}${i.detail ? ` (${i.detail})` : ''}: ${money(i.line_total)}`),
+    ...sale.items.map(
+      (i) =>
+        `${i.quantity} × ${i.product_name}${i.detail ? ` (${i.detail})` : ''}: ${money(i.line_total)}`,
+    ),
     '',
     `TOTAL: ${money(sale.total)}`,
   ];
   if (sale.voided) lines.push('VOIDED: this sale was cancelled.');
-  else if (sale.refunded > 0) lines.push(`Refunded: ${money(sale.refunded)}`, `Net: ${money(sale.net_total)}`);
-  if (sale.balance_due > 0 && !sale.voided) lines.push(`Paid: ${money(sale.amount_paid)}`, `On credit: ${money(sale.balance_due)}`);
+  else if (sale.refunded > 0)
+    lines.push(`Refunded: ${money(sale.refunded)}`, `Net: ${money(sale.net_total)}`);
+  if (sale.balance_due > 0 && !sale.voided)
+    lines.push(`Paid: ${money(sale.amount_paid)}`, `On credit: ${money(sale.balance_due)}`);
   lines.push('', settings.receipt_footer || 'Thank you for shopping with us.');
   return lines.filter((l, i, all) => !(l === '' && all[i - 1] === '')).join('\n');
 }
@@ -53,13 +76,25 @@ export function ShareReceiptDialog({ open, onClose, sale }) {
   const text = receiptText(sale, settings);
   const digits = recipient.replace(/[^\d+]/g, '');
   // Ghana numbers like 0244… become 233244… for WhatsApp links.
-  const intl = digits.startsWith('+') ? digits.slice(1) : digits.startsWith('0') ? `233${digits.slice(1)}` : digits;
+  const intl = digits.startsWith('+')
+    ? digits.slice(1)
+    : digits.startsWith('0')
+      ? `233${digits.slice(1)}`
+      : digits;
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient.trim());
   const phoneOk = intl.length >= 9;
 
   const needsRecipient = method !== 'copy' && method !== 'device';
   const recipientError =
-    recipient === '' || !needsRecipient ? null : method === 'email' ? (emailOk ? null : 'Enter a valid email address.') : phoneOk ? null : 'Enter a valid phone number.';
+    recipient === '' || !needsRecipient
+      ? null
+      : method === 'email'
+        ? emailOk
+          ? null
+          : 'Enter a valid email address.'
+        : phoneOk
+          ? null
+          : 'Enter a valid phone number.';
   const canShare = !needsRecipient || (recipient !== '' && !recipientError);
 
   async function share() {
@@ -113,10 +148,21 @@ export function ShareReceiptDialog({ open, onClose, sale }) {
       }
     >
       <div className="form-stack">
-        <TextField label="Receipt" value={`Receipt ${sale.bill_no}: ${money(sale.net_total)}`} readOnly disabled />
+        <TextField
+          label="Receipt"
+          value={`Receipt ${sale.bill_no}: ${money(sale.net_total)}`}
+          readOnly
+          disabled
+        />
         <div className="field">
           <span className="field-label">Delivery method</span>
-          <Segmented ariaLabel="Delivery method" value={method} onChange={setMethod} options={methods} size="sm" />
+          <Segmented
+            ariaLabel="Delivery method"
+            value={method}
+            onChange={setMethod}
+            options={methods}
+            size="sm"
+          />
         </div>
         {needsRecipient && (
           <TextField
@@ -129,7 +175,10 @@ export function ShareReceiptDialog({ open, onClose, sale }) {
           />
         )}
         <pre className="receipt-text-preview">{text}</pre>
-        <p className="muted small">No customer personal information is stored. The receipt opens in your chosen app for you to send.</p>
+        <p className="muted small">
+          No customer personal information is stored. The receipt opens in your chosen app for you
+          to send.
+        </p>
       </div>
     </Dialog>
   );
@@ -169,7 +218,12 @@ export function SaleReturnDialog({ open, onClose, sale, onSaved }) {
         keys.current[item.product_id] ??= uuid();
         const { data } = await api.postOnce(
           '/sale-returns',
-          { sale_id: sale.sale_id, product_id: item.product_id, quantity: quantities[item.product_id], reason: reason.trim() },
+          {
+            sale_id: sale.sale_id,
+            product_id: item.product_id,
+            quantity: quantities[item.product_id],
+            reason: reason.trim(),
+          },
           keys.current[item.product_id],
         );
         // This line is saved: drop it from the form, so a retry only sends what is left.
@@ -179,12 +233,22 @@ export function SaleReturnDialog({ open, onClose, sale, onSaved }) {
         credit += data.credit_applied;
         done += 1;
       }
-      const parts = [cash > 0 && `Give back ${money(cash)} in cash`, credit > 0 && `${money(credit)} taken off their debt`].filter(Boolean);
-      notify({ type: 'success', title: 'Return recorded', message: parts.join(' · ') || 'Stock restored' });
+      const parts = [
+        cash > 0 && `Give back ${money(cash)} in cash`,
+        credit > 0 && `${money(credit)} taken off their debt`,
+      ].filter(Boolean);
+      notify({
+        type: 'success',
+        title: 'Return recorded',
+        message: parts.join(' · ') || 'Stock restored',
+      });
       onSaved?.();
       onClose();
     } catch (err) {
-      const saved = done > 0 ? `${plural(done, 'item')} saved${cash > 0 ? ` (give back ${money(cash)} in cash)` : ''}, but the next one was not. ` : '';
+      const saved =
+        done > 0
+          ? `${plural(done, 'item')} saved${cash > 0 ? ` (give back ${money(cash)} in cash)` : ''}, but the next one was not. `
+          : '';
       setError(`${saved}${err.message}`);
       // Why: Show what the server really recorded before anything is sent again.
       onSaved?.();
@@ -222,7 +286,8 @@ export function SaleReturnDialog({ open, onClose, sale, onSaved }) {
                 <span>
                   <strong>{i.product_name}</strong>
                   <span className="muted small">
-                    {i.detail} · {money(i.unit_price)} each · {i.returnable_quantity} can be returned
+                    {i.detail} · {money(i.unit_price)} each · {i.returnable_quantity} can be
+                    returned
                   </span>
                 </span>
                 <Stepper
@@ -235,10 +300,18 @@ export function SaleReturnDialog({ open, onClose, sale, onSaved }) {
               </li>
             ))}
           </ul>
-          <TextField label="Reason" placeholder="e.g. Wrong class level bought" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} required />
+          <TextField
+            label="Reason"
+            placeholder="e.g. Wrong class level bought"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            maxLength={200}
+            required
+          />
           {sale.customer_name && sale.customer_balance > 0 && (
             <Alert tone="info">
-              {sale.customer_name} owes {money(sale.customer_balance)}. The refund reduces that first; only the rest is paid back in cash.
+              {sale.customer_name} owes {money(sale.customer_balance)}. The refund reduces that
+              first; only the rest is paid back in cash.
             </Alert>
           )}
           {error && <Alert tone="danger">{error}</Alert>}
@@ -250,7 +323,13 @@ export function SaleReturnDialog({ open, onClose, sale, onSaved }) {
 
 export function CustomerDialog({ open, onClose, customer, onSaved }) {
   const { notify } = useApp();
-  const [form, setForm] = useState({ name: '', phone: '', type: 'customer', credit_limit: '', active: true });
+  const [form, setForm] = useState({
+    name: '',
+    phone: '',
+    type: 'customer',
+    credit_limit: '',
+    active: true,
+  });
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -268,8 +347,12 @@ export function CustomerDialog({ open, onClose, customer, onSaved }) {
   }, [open, customer]);
 
   const limit = form.credit_limit === '' ? null : parseMoney(form.credit_limit);
-  const limitError = form.credit_limit !== '' && limit === null ? 'Enter a valid amount or leave it empty.' : null;
-  const phoneError = form.phone.trim() && !isPhone(form.phone) ? 'Enter 7 to 20 digits. Spaces, dashes and a leading + are fine.' : null;
+  const limitError =
+    form.credit_limit !== '' && limit === null ? 'Enter a valid amount or leave it empty.' : null;
+  const phoneError =
+    form.phone.trim() && !isPhone(form.phone)
+      ? 'Enter 7 to 20 digits. Spaces, dashes and a leading + are fine.'
+      : null;
 
   async function save(e) {
     e.preventDefault();
@@ -283,9 +366,17 @@ export function CustomerDialog({ open, onClose, customer, onSaved }) {
     const phone = form.phone.trim();
     try {
       const saved = customer
-        ? await api.patch(`/customers/${customer.customer_id}`, { ...body, phone: phone || null, active: form.active })
+        ? await api.patch(`/customers/${customer.customer_id}`, {
+            ...body,
+            phone: phone || null,
+            active: form.active,
+          })
         : await api.post('/customers', { ...body, phone: phone || undefined });
-      notify({ type: 'success', title: customer ? 'Customer updated' : 'Customer added', message: saved.name });
+      notify({
+        type: 'success',
+        title: customer ? 'Customer updated' : 'Customer added',
+        message: saved.name,
+      });
       onSaved?.(saved);
       onClose();
     } catch (err) {
@@ -315,8 +406,21 @@ export function CustomerDialog({ open, onClose, customer, onSaved }) {
       }
     >
       <form id="customer-form" className="form-stack" onSubmit={save} noValidate>
-        <TextField label="Name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required maxLength={100} />
-        <TextField label="Phone (optional)" inputMode="tel" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} error={phoneError} maxLength={30} />
+        <TextField
+          label="Name"
+          value={form.name}
+          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+          required
+          maxLength={100}
+        />
+        <TextField
+          label="Phone (optional)"
+          inputMode="tel"
+          value={form.phone}
+          onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+          error={phoneError}
+          maxLength={30}
+        />
         <SelectField
           label="Type"
           value={form.type}
@@ -335,7 +439,13 @@ export function CustomerDialog({ open, onClose, customer, onSaved }) {
           error={limitError}
           hint="Leave empty for no limit. The till warns before a sale goes over it."
         />
-        {customer && <Toggle checked={form.active} onChange={(active) => setForm((f) => ({ ...f, active }))} label="Active" />}
+        {customer && (
+          <Toggle
+            checked={form.active}
+            onChange={(active) => setForm((f) => ({ ...f, active }))}
+            label="Active"
+          />
+        )}
         {error && <Alert tone="danger">{error}</Alert>}
       </form>
     </Dialog>
@@ -361,7 +471,13 @@ export function CustomerPaymentDialog({ open, onClose, customer, onSaved }) {
   if (!customer) return null;
   const value = parseMoney(amount);
   const amountError =
-    amount === '' ? null : value === null || value <= 0 ? 'Enter an amount greater than GH₵ 0.00.' : value > customer.balance ? `They only owe ${money(customer.balance)}.` : null;
+    amount === ''
+      ? null
+      : value === null || value <= 0
+        ? 'Enter an amount greater than GH₵ 0.00.'
+        : value > customer.balance
+          ? `They only owe ${money(customer.balance)}.`
+          : null;
 
   async function save(e) {
     e.preventDefault();
@@ -374,7 +490,11 @@ export function CustomerPaymentDialog({ open, onClose, customer, onSaved }) {
         { customer_id: customer.customer_id, amount: value, note: note.trim() || undefined },
         submitKey.current,
       );
-      notify({ type: 'success', title: 'Payment recorded', message: `${money(saved.amount)} from ${customer.name}` });
+      notify({
+        type: 'success',
+        title: 'Payment recorded',
+        message: `${money(saved.amount)} from ${customer.name}`,
+      });
       onSaved?.(saved);
       onClose();
     } catch (err) {
@@ -397,7 +517,12 @@ export function CustomerPaymentDialog({ open, onClose, customer, onSaved }) {
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" form="customer-payment-form" loading={saving} disabled={!value || Boolean(amountError)}>
+          <Button
+            type="submit"
+            form="customer-payment-form"
+            loading={saving}
+            disabled={!value || Boolean(amountError)}
+          >
             Record payment
           </Button>
         </>
@@ -416,12 +541,21 @@ export function CustomerPaymentDialog({ open, onClose, customer, onSaved }) {
               onChange={(e) => setAmount(e.target.value)}
               error={amountError}
               hint={
-                <button type="button" className="link-btn" onClick={() => setAmount(moneyInputValue(customer.balance))}>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => setAmount(moneyInputValue(customer.balance))}
+                >
                   Full balance
                 </button>
               }
             />
-            <TextField label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+            <TextField
+              label="Note (optional)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={200}
+            />
           </>
         )}
         {error && <Alert tone="danger">{error}</Alert>}
@@ -437,7 +571,14 @@ export function PeriodDialog({ open, onClose, from, to, onApply, maxDays }) {
     if (open) setRange({ from, to });
   }, [open, from, to]);
 
-  const error = !range.from || !range.to ? 'Choose both dates.' : range.from > range.to ? '"From" must be on or before "To".' : maxDays && shiftDay(range.from, maxDays - 1) < range.to ? `Choose a period of ${maxDays} days or less.` : null;
+  const error =
+    !range.from || !range.to
+      ? 'Choose both dates.'
+      : range.from > range.to
+        ? '"From" must be on or before "To".'
+        : maxDays && shiftDay(range.from, maxDays - 1) < range.to
+          ? `Choose a period of ${maxDays} days or less.`
+          : null;
 
   return (
     <Dialog
@@ -464,8 +605,21 @@ export function PeriodDialog({ open, onClose, from, to, onApply, maxDays }) {
       }
     >
       <div className="form-stack">
-        <TextField label="From" type="date" value={range.from} max={todayKey()} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        <TextField label="To" type="date" value={range.to} max={todayKey()} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} error={error} />
+        <TextField
+          label="From"
+          type="date"
+          value={range.from}
+          max={todayKey()}
+          onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))}
+        />
+        <TextField
+          label="To"
+          type="date"
+          value={range.to}
+          max={todayKey()}
+          onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))}
+          error={error}
+        />
       </div>
     </Dialog>
   );

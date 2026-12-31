@@ -5,8 +5,27 @@ import { AlertTriangle, Boxes, Landmark, Plus, ReceiptText, Wallet } from 'lucid
 import { Link, useNavigate } from 'react-router-dom';
 import { loadDashboard } from '../api/shop.js';
 import { BarChart } from '../components/BarChart.jsx';
-import { Button, Card, EmptyState, ErrorState, PageHeader, SkeletonRows, StatCard, StatusPill } from '../components/ui.jsx';
-import { fmtShortDay, fmtTime, fmtWeekday, money, num, plural, productDetail, todayKey, axisMoney } from '../lib/format.js';
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  SkeletonRows,
+  StatCard,
+  StatusPill,
+} from '../components/ui.jsx';
+import {
+  fmtShortDay,
+  fmtTime,
+  fmtWeekday,
+  money,
+  num,
+  plural,
+  productDetail,
+  todayKey,
+  axisMoney,
+} from '../lib/format.js';
 import { useApi } from '../lib/hooks.js';
 
 export default function Dashboard() {
@@ -60,7 +79,9 @@ export default function Dashboard() {
           label="Low stock alerts"
           loading={loading && !data}
           value={data && num(attention)}
-          hint={data && (attention > 0 ? 'At or below their alert level' : 'All levels are healthy')}
+          hint={
+            data && (attention > 0 ? 'At or below their alert level' : 'All levels are healthy')
+          }
         />
         <StatCard
           icon={Landmark}
@@ -120,7 +141,10 @@ export default function Dashboard() {
                       <span className="highlight-name">{p.name}</span>
                       <span className="highlight-detail">{productDetail(p)}</span>
                     </span>
-                    <StatusPill status={p.stock_status} label={p.quantity === 0 ? 'Out of stock' : `${p.quantity} in stock`} />
+                    <StatusPill
+                      status={p.stock_status}
+                      label={p.quantity === 0 ? 'Out of stock' : `${p.quantity} in stock`}
+                    />
                   </Link>
                 </li>
               ))}
@@ -161,11 +185,18 @@ export default function Dashboard() {
               </thead>
               <tbody>
                 {data.recent_sales.map((s) => (
-                  <tr key={s.sale_id} onClick={() => navigate(`/sales/${s.sale_id}`)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && navigate(`/sales/${s.sale_id}`)}>
+                  <tr
+                    key={s.sale_id}
+                    onClick={() => navigate(`/sales/${s.sale_id}`)}
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === 'Enter' && navigate(`/sales/${s.sale_id}`)}
+                  >
                     <td className="strong">#{s.bill_no}</td>
                     <td>
                       {fmtTime(s.sold_at)}
-                      {s.sold_at.slice(0, 10) !== today && <span className="muted"> · {fmtShortDay(s.sold_at.slice(0, 10))}</span>}
+                      {s.sold_at.slice(0, 10) !== today && (
+                        <span className="muted"> · {fmtShortDay(s.sold_at.slice(0, 10))}</span>
+                      )}
                     </td>
                     <td className="hide-sm">{plural(s.units, 'item')}</td>
                     <td className="num strong">{money(s.net_total)}</td>

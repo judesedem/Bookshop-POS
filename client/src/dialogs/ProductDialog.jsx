@@ -5,7 +5,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client.js';
 import { Dialog } from '../components/Dialog.jsx';
-import { Alert, Button, SelectField, Segmented, Spinner, TextField, Toggle } from '../components/ui.jsx';
+import {
+  Alert,
+  Button,
+  SelectField,
+  Segmented,
+  Spinner,
+  TextField,
+  Toggle,
+} from '../components/ui.jsx';
 import { useApp } from '../context/AppContext.jsx';
 import { loadCatalog } from '../lib/catalog.js';
 import { money, moneyInputValue, parseIntSafe, parseMoney, uuid } from '../lib/format.js';
@@ -109,14 +117,17 @@ export function ProductDialog({ open, onClose, product, onSaved, defaultType }) 
     const cost = form.latest_cost === '' ? 0 : parseMoney(form.latest_cost);
     if (cost === null) e.latest_cost = 'Enter a valid cost, e.g. 32.00.';
     const low = parseIntSafe(form.low_stock_level);
-    if (low === null || low < 0 || low > 100000) e.low_stock_level = 'Enter a whole number from 0 to 100,000.';
+    if (low === null || low < 0 || low > 100000)
+      e.low_stock_level = 'Enter a whole number from 0 to 100,000.';
     if (!isEdit) {
       const qty = parseIntSafe(form.opening_quantity || '0');
       if (qty === null || qty < 0) e.opening_quantity = 'Enter a whole number of units.';
       if (qty > 100000) e.opening_quantity = 'Enter 100,000 or less.';
-      if (qty > 0 && (cost === null || cost === 0)) e.latest_cost = 'Enter the unit cost so the publisher balance is correct.';
+      if (qty > 0 && (cost === null || cost === 0))
+        e.latest_cost = 'Enter the unit cost so the publisher balance is correct.';
     }
-    if (form.barcode && !/^[A-Za-z0-9-]+$/.test(form.barcode.trim())) e.barcode = 'Use only letters, digits and dashes.';
+    if (form.barcode && !/^[A-Za-z0-9-]+$/.test(form.barcode.trim()))
+      e.barcode = 'Use only letters, digits and dashes.';
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -137,10 +148,19 @@ export function ProductDialog({ open, onClose, product, onSaved, defaultType }) 
     try {
       let saved;
       if (isEdit) {
-        saved = await api.patch(`/products/${product.product_id}`, { ...common, barcode: barcode || null, active: form.active });
+        saved = await api.patch(`/products/${product.product_id}`, {
+          ...common,
+          barcode: barcode || null,
+          active: form.active,
+        });
         notify({ type: 'success', title: 'Product updated', message: saved.name });
       } else {
-        saved = await api.post('/products', { ...common, type: form.type, supplier_id: form.supplier_id, barcode: barcode || undefined });
+        saved = await api.post('/products', {
+          ...common,
+          type: form.type,
+          supplier_id: form.supplier_id,
+          barcode: barcode || undefined,
+        });
         await addOpeningStock(saved);
       }
       onSaved?.(saved);
@@ -156,16 +176,29 @@ export function ProductDialog({ open, onClose, product, onSaved, defaultType }) 
   async function addOpeningStock(saved) {
     const quantity = parseIntSafe(form.opening_quantity || '0');
     if (quantity === 0) {
-      notify({ type: 'success', title: 'Product added', message: `${saved.name}. Use Receive stock when copies arrive.` });
+      notify({
+        type: 'success',
+        title: 'Product added',
+        message: `${saved.name}. Use Receive stock when copies arrive.`,
+      });
       return;
     }
     try {
       await api.postOnce(
         '/deliveries',
-        { supplier_id: saved.supplier_id, lines: [{ product_id: saved.product_id, quantity, unit_cost: parseMoney(form.latest_cost) }] },
+        {
+          supplier_id: saved.supplier_id,
+          lines: [
+            { product_id: saved.product_id, quantity, unit_cost: parseMoney(form.latest_cost) },
+          ],
+        },
         uuid(),
       );
-      notify({ type: 'success', title: 'Product added', message: `${saved.name}, ${quantity} in stock` });
+      notify({
+        type: 'success',
+        title: 'Product added',
+        message: `${saved.name}, ${quantity} in stock`,
+      });
     } catch (err) {
       // Why: The product itself is saved, so close the form; submitting it again would be a duplicate.
       notify({
@@ -183,7 +216,11 @@ export function ProductDialog({ open, onClose, product, onSaved, defaultType }) 
       open={open}
       onClose={onClose}
       title={title}
-      subtitle={isEdit ? 'Update the product details.' : `Enter the ${isBook ? 'textbook' : 'stationery'} details.`}
+      subtitle={
+        isEdit
+          ? 'Update the product details.'
+          : `Enter the ${isBook ? 'textbook' : 'stationery'} details.`
+      }
       size="lg"
       busy={saving}
       footer={
@@ -234,10 +271,18 @@ export function ProductDialog({ open, onClose, product, onSaved, defaultType }) 
               value={form.level_id}
               onChange={set('level_id')}
               placeholder="Choose class level"
-              options={withCurrent(cat.levels.map((l) => ({ value: l.level_id, label: l.name })), product?.level_id, product?.level_name)}
+              options={withCurrent(
+                cat.levels.map((l) => ({ value: l.level_id, label: l.name })),
+                product?.level_id,
+                product?.level_name,
+              )}
               error={errors.level_id}
               required
-              hint={cat.levels.length === 0 ? 'Add class levels in Settings → Catalog lists.' : undefined}
+              hint={
+                cat.levels.length === 0
+                  ? 'Add class levels in Settings → Catalog lists.'
+                  : undefined
+              }
             />
           ) : (
             <SelectField
@@ -245,7 +290,11 @@ export function ProductDialog({ open, onClose, product, onSaved, defaultType }) 
               value={form.brand_id}
               onChange={set('brand_id')}
               placeholder="Choose brand"
-              options={withCurrent(cat.brands.map((b) => ({ value: b.brand_id, label: b.name })), product?.brand_id, product?.brand_name)}
+              options={withCurrent(
+                cat.brands.map((b) => ({ value: b.brand_id, label: b.name })),
+                product?.brand_id,
+                product?.brand_name,
+              )}
               error={errors.brand_id}
               required
               hint={cat.brands.length === 0 ? 'Add brands in Settings → Catalog lists.' : undefined}
@@ -256,11 +305,17 @@ export function ProductDialog({ open, onClose, product, onSaved, defaultType }) 
             value={form.supplier_id}
             onChange={set('supplier_id')}
             placeholder={isBook ? 'Choose publisher' : 'Choose supplier'}
-            options={withCurrent(cat.suppliers.map((s) => ({ value: s.supplier_id, label: s.name })), product?.supplier_id, product?.supplier_name)}
+            options={withCurrent(
+              cat.suppliers.map((s) => ({ value: s.supplier_id, label: s.name })),
+              product?.supplier_id,
+              product?.supplier_name,
+            )}
             disabled={isEdit}
             error={errors.supplier_id}
             required
-            hint={isEdit ? 'Cannot be changed. Hide this product and add a new one instead.' : undefined}
+            hint={
+              isEdit ? 'Cannot be changed. Hide this product and add a new one instead.' : undefined
+            }
           />
           {/* Why: Attributes (size, leaves, colour) describe stationery; books show them only if already set. */}
           {(!isBook || Object.values(form.values).some(Boolean)) &&
@@ -269,7 +324,12 @@ export function ProductDialog({ open, onClose, product, onSaved, defaultType }) 
                 key={attr.attribute_id}
                 label={`${attr.name} (optional)`}
                 value={form.values[attr.attribute_id] ?? ''}
-                onChange={(e) => setForm((f) => ({ ...f, values: { ...f.values, [attr.attribute_id]: e.target.value } }))}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    values: { ...f.values, [attr.attribute_id]: e.target.value },
+                  }))
+                }
                 placeholder="—"
                 options={withCurrent(
                   attr.values.map((v) => ({ value: v.value_id, label: v.value })),

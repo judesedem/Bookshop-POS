@@ -1,8 +1,17 @@
 // Purpose: Sales & Receipts (wireframes 01, 05): transaction history with receipt search, date range
 // and customer filters, a receipt preview panel, and a Customers tab for credit sales and payments.
 
-import { CalendarRange, Pencil, Plus, Printer, ReceiptText, RotateCcw, Users, Wallet } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  CalendarRange,
+  Pencil,
+  Plus,
+  Printer,
+  ReceiptText,
+  RotateCcw,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { listAll, loadCustomers, loadSale, loadSales, loadSalesStats } from '../api/shop.js';
 import { ReceiptView } from '../components/ReceiptView.jsx';
@@ -23,7 +32,18 @@ import {
   cx,
 } from '../components/ui.jsx';
 import { CustomerDialog, CustomerPaymentDialog, PeriodDialog } from '../dialogs/SalesDialogs.jsx';
-import { billNumber, fmtDate, fmtDay, fmtTime, money, monthStart, num, plural, shiftDay, todayKey } from '../lib/format.js';
+import {
+  billNumber,
+  fmtDate,
+  fmtDay,
+  fmtTime,
+  money,
+  monthStart,
+  num,
+  plural,
+  shiftDay,
+  todayKey,
+} from '../lib/format.js';
 import { useApi, useDebounced, useMediaQuery } from '../lib/hooks.js';
 
 const PAGE_SIZE = 25;
@@ -69,10 +89,33 @@ export default function Sales() {
         }
       />
       <div className="stat-grid">
-        <StatCard icon={ReceiptText} label="Today's receipts" loading={!stats} value={stats && num(stats.receipts)} hint="Completed transactions" />
-        <StatCard icon={Wallet} label="Today's revenue" loading={!stats} value={stats && money(stats.revenue, { compact: true })} hint="Net of refunds" />
-        <StatCard label="Average sale" loading={!stats} value={stats && money(stats.average)} hint="Per transaction today" />
-        <StatCard icon={RotateCcw} label="Returns / adjustments" loading={!stats} value={stats && num(stats.corrections)} hint="This month" />
+        <StatCard
+          icon={ReceiptText}
+          label="Today's receipts"
+          loading={!stats}
+          value={stats && num(stats.receipts)}
+          hint="Completed transactions"
+        />
+        <StatCard
+          icon={Wallet}
+          label="Today's revenue"
+          loading={!stats}
+          value={stats && money(stats.revenue, { compact: true })}
+          hint="Net of refunds"
+        />
+        <StatCard
+          label="Average sale"
+          loading={!stats}
+          value={stats && money(stats.average)}
+          hint="Per transaction today"
+        />
+        <StatCard
+          icon={RotateCcw}
+          label="Returns / adjustments"
+          loading={!stats}
+          value={stats && num(stats.corrections)}
+          hint="This month"
+        />
       </div>
 
       <Segmented
@@ -86,7 +129,11 @@ export default function Sales() {
         ]}
       />
 
-      {tab === 'transactions' ? <Transactions initialCustomer={params.get('customer')} /> : <Customers />}
+      {tab === 'transactions' ? (
+        <Transactions initialCustomer={params.get('customer')} />
+      ) : (
+        <Customers />
+      )}
     </>
   );
 }
@@ -110,20 +157,28 @@ function Transactions({ initialCustomer }) {
   const filterKey = JSON.stringify(filters);
   const customers = useApi(() => listAll('/customers'), []);
   const sales = useApi(() => loadSales({ ...filters, page, limit: PAGE_SIZE }), [filterKey, page]);
-  const preview = useApi(() => (selectedId && !isPhone ? loadSale(selectedId) : Promise.resolve(null)), [selectedId, isPhone]);
+  const preview = useApi(
+    () => (selectedId && !isPhone ? loadSale(selectedId) : Promise.resolve(null)),
+    [selectedId, isPhone],
+  );
 
-  const items = sales.data?.items ?? [];
+  const items = useMemo(() => sales.data?.items ?? [], [sales.data]);
   const total = sales.data?.meta.total ?? 0;
   useEffect(() => setPage(1), [filterKey]);
   useEffect(() => {
-    if (!isPhone && items.length > 0 && !items.some((s) => s.sale_id === selectedId)) setSelectedId(items[0].sale_id);
+    if (!isPhone && items.length > 0 && !items.some((s) => s.sale_id === selectedId))
+      setSelectedId(items[0].sale_id);
   }, [items, selectedId, isPhone]);
-
 
   return (
     <>
       <div className="filter-bar">
-        <SearchInput value={query} onChange={setQuery} placeholder="Find a receipt number, e.g. 12 or B-000012" className="filter-search" />
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="Find a receipt number, e.g. 12 or B-000012"
+          className="filter-search"
+        />
         <select
           className="input select"
           value={preset}
@@ -138,9 +193,18 @@ function Transactions({ initialCustomer }) {
           <option value="30d">Last 30 days</option>
           <option value="month">This month</option>
           <option value="all">All time</option>
-          <option value="custom">{preset === 'custom' ? `${fmtDay(custom.from)} – ${fmtDay(custom.to)}` : 'Custom range…'}</option>
+          <option value="custom">
+            {preset === 'custom'
+              ? `${fmtDay(custom.from)} – ${fmtDay(custom.to)}`
+              : 'Custom range…'}
+          </option>
         </select>
-        <select className="input select" value={customerId} onChange={(e) => setCustomerId(e.target.value)} aria-label="Customer">
+        <select
+          className="input select"
+          value={customerId}
+          onChange={(e) => setCustomerId(e.target.value)}
+          aria-label="Customer"
+        >
           <option value="">All customers</option>
           {(customers.data ?? []).map((c) => (
             <option key={c.customer_id} value={c.customer_id}>
@@ -160,7 +224,11 @@ function Transactions({ initialCustomer }) {
           ) : !sales.data ? (
             <SkeletonRows rows={8} />
           ) : items.length === 0 ? (
-            <EmptyState icon={ReceiptText} title="No transactions found" message="Try another date range, customer or receipt number." />
+            <EmptyState
+              icon={ReceiptText}
+              title="No transactions found"
+              message="Try another date range, customer or receipt number."
+            />
           ) : (
             <>
               <div className="table-wrap">
@@ -176,7 +244,8 @@ function Transactions({ initialCustomer }) {
                   </thead>
                   <tbody>
                     {items.map((s) => {
-                      const open = () => (isPhone ? navigate(`/sales/${s.sale_id}`) : setSelectedId(s.sale_id));
+                      const open = () =>
+                        isPhone ? navigate(`/sales/${s.sale_id}`) : setSelectedId(s.sale_id);
                       return (
                         <tr
                           key={s.sale_id}
@@ -187,7 +256,9 @@ function Transactions({ initialCustomer }) {
                         >
                           <td className="strong">
                             #{s.bill_no}
-                            {s.customer_name && <span className="muted small block">{s.customer_name}</span>}
+                            {s.customer_name && (
+                              <span className="muted small block">{s.customer_name}</span>
+                            )}
                           </td>
                           <td className="nowrap">
                             {fmtDate(s.sold_at)}
@@ -196,7 +267,11 @@ function Transactions({ initialCustomer }) {
                           <td className="num hide-sm">{s.units}</td>
                           <td className="num strong">
                             {money(s.net_total)}
-                            {s.balance_due > 0 && !s.voided && <span className="text-warning small block">{money(s.balance_due)} on credit</span>}
+                            {s.balance_due > 0 && !s.voided && (
+                              <span className="text-warning small block">
+                                {money(s.balance_due)} on credit
+                              </span>
+                            )}
                           </td>
                           <td className="hide-sm">
                             <StatusPill status={s.status} />
@@ -207,13 +282,22 @@ function Transactions({ initialCustomer }) {
                   </tbody>
                 </table>
               </div>
-              <Pagination page={page} pageCount={Math.max(1, sales.data.meta.total_pages)} onPage={setPage} total={total} pageSize={PAGE_SIZE} />
+              <Pagination
+                page={page}
+                pageCount={Math.max(1, sales.data.meta.total_pages)}
+                onPage={setPage}
+                total={total}
+                pageSize={PAGE_SIZE}
+              />
             </>
           )}
         </Card>
 
         {!isPhone && (
-          <Card className="sticky-card" title={preview.data ? `Receipt preview / #${preview.data.bill_no}` : 'Receipt preview'}>
+          <Card
+            className="sticky-card"
+            title={preview.data ? `Receipt preview / #${preview.data.bill_no}` : 'Receipt preview'}
+          >
             {!selectedId ? (
               <EmptyState compact icon={ReceiptText} title="Select a transaction" />
             ) : preview.error ? (
@@ -224,10 +308,18 @@ function Transactions({ initialCustomer }) {
               <div className="preview-panel">
                 <ReceiptView sale={preview.data} compact />
                 <div className="panel-buttons">
-                  <Button block icon={Printer} onClick={() => navigate(`/sales/${preview.data.sale_id}?print=1`)}>
+                  <Button
+                    block
+                    icon={Printer}
+                    onClick={() => navigate(`/sales/${preview.data.sale_id}?print=1`)}
+                  >
                     Print / share receipt
                   </Button>
-                  <Button block variant="secondary" onClick={() => navigate(`/sales/${preview.data.sale_id}`)}>
+                  <Button
+                    block
+                    variant="secondary"
+                    onClick={() => navigate(`/sales/${preview.data.sale_id}`)}
+                  >
                     Open receipt
                   </Button>
                 </div>
@@ -266,12 +358,24 @@ function Customers() {
   return (
     <>
       <div className="filter-bar">
-        <SearchInput value={query} onChange={setQuery} placeholder="Search customers…" className="filter-search" />
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="Search customers…"
+          className="filter-search"
+        />
         <Button icon={Plus} onClick={() => setDialog({ type: 'add' })}>
           Add customer
         </Button>
       </div>
-      <Card title="Customers" subtitle={customers.data ? `${plural(list.length, 'customer')} · ${money(owed)} owed to the shop` : undefined}>
+      <Card
+        title="Customers"
+        subtitle={
+          customers.data
+            ? `${plural(list.length, 'customer')} · ${money(owed)} owed to the shop`
+            : undefined
+        }
+      >
         {customers.error && !customers.data ? (
           <ErrorState error={customers.error} onRetry={customers.reload} />
         ) : !customers.data ? (
@@ -311,14 +415,37 @@ function Customers() {
                         {!c.active && ' · Inactive'}
                       </span>
                     </td>
-                    <td className="hide-sm">{c.type === 'bookseller' ? <Badge tone="info">Book seller</Badge> : 'Customer'}</td>
-                    <td className={cx('num strong', c.balance > 0 && 'text-warning')}>{money(c.balance)}</td>
-                    <td className="num hide-md">{c.credit_limit === null ? 'No limit' : money(c.credit_limit)}</td>
+                    <td className="hide-sm">
+                      {c.type === 'bookseller' ? (
+                        <Badge tone="info">Book seller</Badge>
+                      ) : (
+                        'Customer'
+                      )}
+                    </td>
+                    <td className={cx('num strong', c.balance > 0 && 'text-warning')}>
+                      {money(c.balance)}
+                    </td>
+                    <td className="num hide-md">
+                      {c.credit_limit === null ? 'No limit' : money(c.credit_limit)}
+                    </td>
                     <td className="actions-col">
                       <div className="row-actions">
-                        <IconButton icon={ReceiptText} label={`Sales for ${c.name}`} onClick={() => navigate(`/sales?customer=${c.customer_id}`)} />
-                        <IconButton icon={Wallet} label={`Record payment from ${c.name}`} onClick={() => setDialog({ type: 'pay', customer: c })} disabled={c.balance <= 0} />
-                        <IconButton icon={Pencil} label={`Edit ${c.name}`} onClick={() => setDialog({ type: 'edit', customer: c })} />
+                        <IconButton
+                          icon={ReceiptText}
+                          label={`Sales for ${c.name}`}
+                          onClick={() => navigate(`/sales?customer=${c.customer_id}`)}
+                        />
+                        <IconButton
+                          icon={Wallet}
+                          label={`Record payment from ${c.name}`}
+                          onClick={() => setDialog({ type: 'pay', customer: c })}
+                          disabled={c.balance <= 0}
+                        />
+                        <IconButton
+                          icon={Pencil}
+                          label={`Edit ${c.name}`}
+                          onClick={() => setDialog({ type: 'edit', customer: c })}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -334,7 +461,12 @@ function Customers() {
         onClose={() => setDialog(null)}
         onSaved={customers.reload}
       />
-      <CustomerPaymentDialog open={dialog?.type === 'pay'} customer={dialog?.customer} onClose={() => setDialog(null)} onSaved={customers.reload} />
+      <CustomerPaymentDialog
+        open={dialog?.type === 'pay'}
+        customer={dialog?.customer}
+        onClose={() => setDialog(null)}
+        onSaved={customers.reload}
+      />
     </>
   );
 }

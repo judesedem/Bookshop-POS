@@ -1,7 +1,16 @@
 // Purpose: Publishers & Debts (wireframes 01, 03): outstanding balances per publisher, the selected
 // publisher's recent balance-affecting records, and actions for returns, settlements and deliveries.
 
-import { ArrowLeftRight, Landmark, Pencil, Plus, RotateCcw, Truck, Users, Wallet } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Landmark,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Truck,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { loadLedger, loadSupplierActivity, loadSuppliers } from '../api/shop.js';
@@ -21,7 +30,11 @@ import {
   cx,
 } from '../components/ui.jsx';
 import { DeliveryDialog } from '../dialogs/StockDialogs.jsx';
-import { SupplierFormDialog, SupplierPaymentDialog, SupplierReturnDialog } from '../dialogs/SupplierDialogs.jsx';
+import {
+  SupplierFormDialog,
+  SupplierPaymentDialog,
+  SupplierReturnDialog,
+} from '../dialogs/SupplierDialogs.jsx';
 import { fmtDate, fmtShortDay, money, monthStart, num, plural, todayKey } from '../lib/format.js';
 import { useApi, useMediaQuery } from '../lib/hooks.js';
 
@@ -54,7 +67,10 @@ export default function Publishers() {
   }, [list, selectedId, isPhone]);
 
   const selected = (suppliers.data ?? []).find((s) => s.supplier_id === selectedId) ?? null;
-  const ledger = useApi(() => (selectedId && !isPhone ? loadLedger(selectedId) : Promise.resolve(null)), [selectedId, isPhone]);
+  const ledger = useApi(
+    () => (selectedId && !isPhone ? loadLedger(selectedId) : Promise.resolve(null)),
+    [selectedId, isPhone],
+  );
   // Why: While the next publisher loads, never show the previous one's figures under its name.
   const account = ledger.data?.supplier.supplier_id === selectedId ? ledger.data : null;
   const monthly = activity.data;
@@ -76,7 +92,10 @@ export default function Publishers() {
             <Button variant="secondary" icon={Plus} onClick={() => setDialog({ type: 'add' })}>
               Add publisher
             </Button>
-            <Button icon={RotateCcw} onClick={() => setDialog({ type: 'return', supplierId: selectedId })}>
+            <Button
+              icon={RotateCcw}
+              onClick={() => setDialog({ type: 'return', supplierId: selectedId })}
+            >
               Record return
             </Button>
           </>
@@ -84,7 +103,13 @@ export default function Publishers() {
       />
 
       <div className="stat-grid">
-        <StatCard icon={Wallet} label="Outstanding balance" loading={!suppliers.data} value={money(outstanding, { compact: true })} hint="Across all publishers" />
+        <StatCard
+          icon={Wallet}
+          label="Outstanding balance"
+          loading={!suppliers.data}
+          value={money(outstanding, { compact: true })}
+          hint="Across all publishers"
+        />
         <StatCard
           icon={Users}
           label="Active publishers"
@@ -92,13 +117,35 @@ export default function Publishers() {
           value={num((suppliers.data ?? []).filter((s) => s.active).length)}
           hint="Consignment partners"
         />
-        <StatCard icon={RotateCcw} label="Returns recorded" loading={!monthly} value={monthly && num(monthly.returns)} hint="Current month" />
-        <StatCard icon={ArrowLeftRight} label="Balance changes" loading={!monthly} value={monthly && num(monthly.changes)} hint="Transactions this month" />
+        <StatCard
+          icon={RotateCcw}
+          label="Returns recorded"
+          loading={!monthly}
+          value={monthly && num(monthly.returns)}
+          hint="Current month"
+        />
+        <StatCard
+          icon={ArrowLeftRight}
+          label="Balance changes"
+          loading={!monthly}
+          value={monthly && num(monthly.changes)}
+          hint="Transactions this month"
+        />
       </div>
 
       <div className="filter-bar">
-        <SearchInput value={query} onChange={setQuery} placeholder="Search publishers…" className="filter-search" />
-        <select className="input select" value={balance} onChange={(e) => setBalance(e.target.value)} aria-label="Balance status">
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="Search publishers…"
+          className="filter-search"
+        />
+        <select
+          className="input select"
+          value={balance}
+          onChange={(e) => setBalance(e.target.value)}
+          aria-label="Balance status"
+        >
           <option value="">All publishers</option>
           <option value="open">Open balance</option>
           <option value="settled">Settled</option>
@@ -116,7 +163,11 @@ export default function Publishers() {
             <EmptyState
               icon={Landmark}
               title={suppliers.data.length === 0 ? 'No publishers yet' : 'No matching publishers'}
-              message={suppliers.data.length === 0 ? 'Add the publishers and suppliers you take stock from.' : undefined}
+              message={
+                suppliers.data.length === 0
+                  ? 'Add the publishers and suppliers you take stock from.'
+                  : undefined
+              }
               action={
                 suppliers.data.length === 0 && (
                   <Button icon={Plus} onClick={() => setDialog({ type: 'add' })}>
@@ -140,10 +191,22 @@ export default function Publishers() {
                   {list.map((s) => (
                     <tr
                       key={s.supplier_id}
-                      className={cx(s.supplier_id === selectedId && 'is-selected', !s.active && 'is-hidden')}
-                      onClick={() => (isPhone ? navigate(`/publishers/${s.supplier_id}`) : setSelectedId(s.supplier_id))}
+                      className={cx(
+                        s.supplier_id === selectedId && 'is-selected',
+                        !s.active && 'is-hidden',
+                      )}
+                      onClick={() =>
+                        isPhone
+                          ? navigate(`/publishers/${s.supplier_id}`)
+                          : setSelectedId(s.supplier_id)
+                      }
                       tabIndex={0}
-                      onKeyDown={(e) => e.key === 'Enter' && (isPhone ? navigate(`/publishers/${s.supplier_id}`) : setSelectedId(s.supplier_id))}
+                      onKeyDown={(e) =>
+                        e.key === 'Enter' &&
+                        (isPhone
+                          ? navigate(`/publishers/${s.supplier_id}`)
+                          : setSelectedId(s.supplier_id))
+                      }
                       aria-selected={s.supplier_id === selectedId}
                     >
                       <td>
@@ -152,7 +215,9 @@ export default function Publishers() {
                       </td>
                       <td className="hide-sm">{plural(s.titles, 'title')}</td>
                       <td className="num strong">{money(s.balance)}</td>
-                      <td>{s.active ? <StatusPill status={s.status} /> : <Badge>Inactive</Badge>}</td>
+                      <td>
+                        {s.active ? <StatusPill status={s.status} /> : <Badge>Inactive</Badge>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -165,21 +230,48 @@ export default function Publishers() {
           <Card
             className="sticky-card"
             title={selected ? `Selected publisher / ${selected.name}` : 'Selected publisher'}
-            actions={selected && <IconButton icon={Pencil} label="Edit publisher" onClick={() => setDialog({ type: 'edit', supplier: selected })} />}
+            actions={
+              selected && (
+                <IconButton
+                  icon={Pencil}
+                  label="Edit publisher"
+                  onClick={() => setDialog({ type: 'edit', supplier: selected })}
+                />
+              )
+            }
           >
             {!selected ? (
-              <EmptyState compact icon={Landmark} title="Choose a publisher" message="Select a row to see its balance and records." />
+              <EmptyState
+                compact
+                icon={Landmark}
+                title="Choose a publisher"
+                message="Select a row to see its balance and records."
+              />
             ) : (
               <div className="publisher-panel">
                 <div>
                   <div className="muted small">Current balance</div>
                   <div className="big-figure">{money(selected.balance)}</div>
-                  <div className="muted small">Updated {account?.supplier.last_activity_at ? fmtDate(account.supplier.last_activity_at) : '—'}</div>
+                  <div className="muted small">
+                    Updated{' '}
+                    {account?.supplier.last_activity_at
+                      ? fmtDate(account.supplier.last_activity_at)
+                      : '—'}
+                  </div>
                 </div>
                 <div className="mini-stats">
-                  <KeyValue label="Delivered (at cost)" value={account ? money(account.supplier.delivered_value) : '…'} />
-                  <KeyValue label="Returned" value={account ? money(account.supplier.returned_value) : '…'} />
-                  <KeyValue label="Paid" value={account ? money(account.supplier.paid_value) : '…'} />
+                  <KeyValue
+                    label="Delivered (at cost)"
+                    value={account ? money(account.supplier.delivered_value) : '…'}
+                  />
+                  <KeyValue
+                    label="Returned"
+                    value={account ? money(account.supplier.returned_value) : '…'}
+                  />
+                  <KeyValue
+                    label="Paid"
+                    value={account ? money(account.supplier.paid_value) : '…'}
+                  />
                   <KeyValue label="Stock on hand (at cost)" value={money(selected.stock_value)} />
                 </div>
                 <div>
@@ -201,9 +293,13 @@ export default function Publishers() {
                           <li key={`${e.type}-${e.id}`}>
                             <span>
                               {fmtShortDay(e.date.slice(0, 10))}, {LEDGER_LABELS[e.type]}
-                              <span className="muted small block">{e.type === 'payment' ? e.note : e.description}</span>
+                              <span className="muted small block">
+                                {e.type === 'payment' ? e.note : e.description}
+                              </span>
                             </span>
-                            <span className={cx('strong', e.amount < 0 ? 'text-success' : '')}>{money(e.amount, { signed: true })}</span>
+                            <span className={cx('strong', e.amount < 0 ? 'text-success' : '')}>
+                              {money(e.amount, { signed: true })}
+                            </span>
                           </li>
                         ))}
                     </ul>
@@ -214,13 +310,30 @@ export default function Publishers() {
                     View detailed ledger
                   </Button>
                   <div className="button-row">
-                    <Button variant="secondary" icon={Wallet} onClick={() => setDialog({ type: 'payment', supplier: selected })} disabled={selected.balance <= 0}>
+                    <Button
+                      variant="secondary"
+                      icon={Wallet}
+                      onClick={() => setDialog({ type: 'payment', supplier: selected })}
+                      disabled={selected.balance <= 0}
+                    >
                       Settle
                     </Button>
-                    <Button variant="secondary" icon={RotateCcw} onClick={() => setDialog({ type: 'return', supplierId: selected.supplier_id })}>
+                    <Button
+                      variant="secondary"
+                      icon={RotateCcw}
+                      onClick={() =>
+                        setDialog({ type: 'return', supplierId: selected.supplier_id })
+                      }
+                    >
                       Return
                     </Button>
-                    <Button variant="secondary" icon={Truck} onClick={() => setDialog({ type: 'delivery', supplierId: selected.supplier_id })}>
+                    <Button
+                      variant="secondary"
+                      icon={Truck}
+                      onClick={() =>
+                        setDialog({ type: 'delivery', supplierId: selected.supplier_id })
+                      }
+                    >
                       Delivery
                     </Button>
                   </div>
@@ -240,9 +353,24 @@ export default function Publishers() {
           setSelectedId(s.supplier_id);
         }}
       />
-      <SupplierReturnDialog open={dialog?.type === 'return'} supplierId={dialog?.supplierId} onClose={() => setDialog(null)} onSaved={refresh} />
-      <SupplierPaymentDialog open={dialog?.type === 'payment'} supplier={dialog?.supplier} onClose={() => setDialog(null)} onSaved={refresh} />
-      <DeliveryDialog open={dialog?.type === 'delivery'} supplierId={dialog?.supplierId} onClose={() => setDialog(null)} onSaved={refresh} />
+      <SupplierReturnDialog
+        open={dialog?.type === 'return'}
+        supplierId={dialog?.supplierId}
+        onClose={() => setDialog(null)}
+        onSaved={refresh}
+      />
+      <SupplierPaymentDialog
+        open={dialog?.type === 'payment'}
+        supplier={dialog?.supplier}
+        onClose={() => setDialog(null)}
+        onSaved={refresh}
+      />
+      <DeliveryDialog
+        open={dialog?.type === 'delivery'}
+        supplierId={dialog?.supplierId}
+        onClose={() => setDialog(null)}
+        onSaved={refresh}
+      />
       {isPhone && (
         <p className="muted small center">
           Tap a publisher to open its ledger. <Link to="/inventory">Go to inventory</Link>

@@ -1,7 +1,16 @@
 // Purpose: App-wide state: login session, shop details, preferences saved on this device, theme
 // (light/dark/system), sidebar collapse, and toast notifications.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { api } from '../api/client.js';
 import { session } from '../api/session.js';
 import { loadShop } from '../api/shop.js';
@@ -67,7 +76,9 @@ export function AppProvider({ children }) {
     const apply = () => {
       const dark = themePref === 'dark' || (themePref === 'system' && mql.matches);
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b1220' : '#132a5c');
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute('content', dark ? '#0b1220' : '#132a5c');
     };
     apply();
     mql.addEventListener('change', apply);
@@ -112,7 +123,20 @@ export function AppProvider({ children }) {
       notify,
       dismissToast,
     }),
-    [token, settings, shop, reloadShop, setPreferences, themePref, setThemePref, navCollapsed, setNavCollapsed, toasts, notify, dismissToast],
+    [
+      token,
+      settings,
+      shop,
+      reloadShop,
+      setPreferences,
+      themePref,
+      setThemePref,
+      navCollapsed,
+      setNavCollapsed,
+      toasts,
+      notify,
+      dismissToast,
+    ],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

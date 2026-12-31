@@ -40,7 +40,9 @@ export function useSlidingPill() {
         h: active.offsetHeight,
       };
       setBox((prev) =>
-        prev && prev.x === next.x && prev.y === next.y && prev.w === next.w && prev.h === next.h ? prev : next,
+        prev && prev.x === next.x && prev.y === next.y && prev.w === next.w && prev.h === next.h
+          ? prev
+          : next,
       );
     };
     measure();
@@ -48,7 +50,8 @@ export function useSlidingPill() {
     // Why: Items change size when labels load fonts, the sidebar collapses or the window resizes.
     // Measuring happens straight away in the observer callbacks (not in an animation frame) so the
     // pill starts moving the moment the selection changes, even if the browser delays frames.
-    const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    const resizeObserver =
+      typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     const observeChildren = () => {
       if (!resizeObserver) return;
       resizeObserver.observe(container);
@@ -64,7 +67,12 @@ export function useSlidingPill() {
       observeChildren();
       measure();
     });
-    mutationObserver.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    mutationObserver.observe(container, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
 
     let disposed = false;
     const remeasure = () => {

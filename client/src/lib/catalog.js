@@ -16,5 +16,10 @@ export async function loadCatalog() {
     listAll('/suppliers', active),
     listAll('/attributes', active),
   ]);
-  return { levels, brands, suppliers: suppliers.sort((a, b) => a.name.localeCompare(b.name)), attributes };
+  return {
+    levels,
+    brands,
+    suppliers: suppliers.sort((a, b) => a.name.localeCompare(b.name)),
+    attributes,
+  };
 }

@@ -36,10 +36,13 @@ export class ApiError extends Error {
 
 const DETAIL_TEXT = {
   DUPLICATE: (d) =>
-    d.field === 'barcode' ? 'Another product already uses this barcode.' : `This ${d.field ?? 'name'} is already in use.`,
+    d.field === 'barcode'
+      ? 'Another product already uses this barcode.'
+      : `This ${d.field ?? 'name'} is already in use.`,
   DUPLICATE_PRODUCT: () => 'This exact product already exists (it may be hidden).',
   DUPLICATE_LINE: () => 'The same product is listed twice. Combine the quantities.',
-  INSUFFICIENT_STOCK: (d) => `Not enough stock: ${d.requested ?? 'more'} requested, ${d.available ?? 0} available.`,
+  INSUFFICIENT_STOCK: (d) =>
+    `Not enough stock: ${d.requested ?? 'more'} requested, ${d.available ?? 0} available.`,
   EXCEEDS_TOTAL: (d) => `The amount paid is more than the total of ${money(d.total)}.`,
   REQUIRED_FOR_CREDIT: () => 'Choose a customer to sell on credit.',
   EXCEEDS_BALANCE: (d) => `The amount is more than the balance owed (${money(d.balance_owed)}).`,
@@ -59,7 +62,11 @@ const DETAIL_TEXT = {
 };
 
 function fieldName(field) {
-  const last = String(field ?? '').split('.').filter((part) => !/^\d+$/.test(part)).pop() ?? '';
+  const last =
+    String(field ?? '')
+      .split('.')
+      .filter((part) => !/^\d+$/.test(part))
+      .pop() ?? '';
   const name = last.replace(/_ids?$/, '').replace(/_/g, ' ');
   return name === 'supplier' ? 'publisher' : name || 'item';
 }
@@ -81,7 +88,9 @@ const STATUS_TEXT = {
 export function errorText(status, error) {
   const details = Array.isArray(error?.details) ? error.details : [];
   if (details.length > 0) {
-    const lines = details.map((d) => DETAIL_TEXT[d.code]?.(d) ?? d.message ?? 'Check the details and try again.');
+    const lines = details.map(
+      (d) => DETAIL_TEXT[d.code]?.(d) ?? d.message ?? 'Check the details and try again.',
+    );
     return [...new Set(lines)].slice(0, 3).join(' ');
   }
   if (STATUS_TEXT[status]) return STATUS_TEXT[status];

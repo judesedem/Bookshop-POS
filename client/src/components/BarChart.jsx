@@ -32,7 +32,15 @@ function niceAxis(max) {
  * }} props - Chart props.
  * @returns {import('react').JSX.Element} Chart.
  */
-export function BarChart({ data, series, formatValue, formatAxis = formatValue, height = 220, ariaLabel, maxLabels = 14 }) {
+export function BarChart({
+  data,
+  series,
+  formatValue,
+  formatAxis = formatValue,
+  height = 220,
+  ariaLabel,
+  maxLabels = 14,
+}) {
   const [active, setActive] = useState(null);
   const max = useMemo(() => Math.max(0, ...data.flatMap((d) => d.values)), [data]);
   const { top, ticks } = niceAxis(max);
@@ -67,7 +75,11 @@ export function BarChart({ data, series, formatValue, formatAxis = formatValue, 
               <button
                 type="button"
                 key={`${d.label}-${i}`}
-                className={cx('chart-group', d.highlight && 'is-highlight', active === i && 'is-active')}
+                className={cx(
+                  'chart-group',
+                  d.highlight && 'is-highlight',
+                  active === i && 'is-active',
+                )}
                 onMouseEnter={() => setActive(i)}
                 onFocus={() => setActive(i)}
                 onBlur={() => setActive(null)}
@@ -81,7 +93,10 @@ export function BarChart({ data, series, formatValue, formatAxis = formatValue, 
                   />
                 ))}
                 {active === i && (
-                  <span className={cx('chart-tooltip', i > data.length / 2 && 'tooltip-left')} role="tooltip">
+                  <span
+                    className={cx('chart-tooltip', i > data.length / 2 && 'tooltip-left')}
+                    role="tooltip"
+                  >
                     <strong>{d.sublabel ?? d.label}</strong>
                     {series.map((s, j) => (
                       <span key={s.name}>

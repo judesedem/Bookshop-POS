@@ -23,7 +23,9 @@ export function money(pesewas, options = {}) {
   const abs = Math.abs(value);
   // Why: Big headline figures (stat cards) read better without pesewas, e.g. "GH₵ 3,450".
   const body =
-    options.compact && abs >= 1000 ? compactFormatter.format(Math.round(abs)) : moneyFormatter.format(abs);
+    options.compact && abs >= 1000
+      ? compactFormatter.format(Math.round(abs))
+      : moneyFormatter.format(abs);
   const sign = value < 0 ? '−' : options.signed && value > 0 ? '+' : '';
   return `${sign}${CEDI} ${body}`;
 }
@@ -240,7 +242,9 @@ export function downloadCsv(filename, headers, rows) {
     const text = String(value ?? '');
     return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  const csv = [...(headers ? [headers] : []), ...rows].map((row) => row.map(escape).join(',')).join('\r\n');
+  const csv = [...(headers ? [headers] : []), ...rows]
+    .map((row) => row.map(escape).join(','))
+    .join('\r\n');
   const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

@@ -59,7 +59,11 @@ async function send(method, path, { body, key, anonymous = false } = {}) {
     if (err.name === 'AbortError') {
       throw new ApiError(0, 'TIMEOUT', 'The server took too long to answer.');
     }
-    throw new ApiError(0, 'NETWORK_ERROR', 'Could not reach the server. Check that the backend is running.');
+    throw new ApiError(
+      0,
+      'NETWORK_ERROR',
+      'Could not reach the server. Check that the backend is running.',
+    );
   } finally {
     clearTimeout(timer);
   }
@@ -76,7 +80,12 @@ async function send(method, path, { body, key, anonymous = false } = {}) {
   if (!response.ok) {
     const error = payload?.error;
     if (response.status === 401 && !anonymous) session.expire(token);
-    throw new ApiError(response.status, error?.code ?? 'HTTP_ERROR', errorText(response.status, error), error?.details);
+    throw new ApiError(
+      response.status,
+      error?.code ?? 'HTTP_ERROR',
+      errorText(response.status, error),
+      error?.details,
+    );
   }
   // Why: A new record answers 201; 200 to a keyed write means the first attempt had already been saved.
   return { ...(payload ?? { data: null }), replayed: Boolean(key) && response.status === 200 };
@@ -110,11 +119,19 @@ export const api = {
    */
   async login(username, password) {
     try {
-      const { data } = await send('POST', '/auth/login', { body: { username, password }, anonymous: true });
+      const { data } = await send('POST', '/auth/login', {
+        body: { username, password },
+        anonymous: true,
+      });
       session.start(data.token);
     } catch (err) {
       if (err.status === 401) throw new ApiError(401, err.code, 'Wrong username or password.');
-      if (err.status === 429) throw new ApiError(429, err.code, 'Too many failed attempts. Wait 15 minutes and try again.');
+      if (err.status === 429)
+        throw new ApiError(
+          429,
+          err.code,
+          'Too many failed attempts. Wait 15 minutes and try again.',
+        );
       throw err;
     }
   },

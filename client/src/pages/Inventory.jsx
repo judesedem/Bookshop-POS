@@ -1,7 +1,18 @@
 // Purpose: Inventory (wireframes 01, 03, 04): stock overview, search and filters, the product
 // table (cards on phones), and actions to add/edit products, adjust stock and receive deliveries.
 
-import { AlertTriangle, BookOpen, Boxes, Landmark, PackagePlus, PenLine, Pencil, Plus, SlidersHorizontal, Truck } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  Boxes,
+  Landmark,
+  PackagePlus,
+  PenLine,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  Truck,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { listAll, loadProducts } from '../api/shop.js';
@@ -51,7 +62,7 @@ export default function Inventory() {
     if (p) setQuery(p.barcode || p.name);
   }, [focusId, products.data]);
 
-  const all = products.data ?? [];
+  const all = useMemo(() => products.data ?? [], [products.data]);
   const filtered = useMemo(
     () =>
       all.filter(
@@ -101,7 +112,11 @@ export default function Inventory() {
         subtitle="Find, adjust and monitor available stock"
         actions={
           <>
-            <Button variant="secondary" icon={Truck} onClick={() => setDialog({ type: 'delivery' })}>
+            <Button
+              variant="secondary"
+              icon={Truck}
+              onClick={() => setDialog({ type: 'delivery' })}
+            >
               Receive stock
             </Button>
             <Button icon={Plus} onClick={() => setDialog({ type: 'add' })}>
@@ -112,8 +127,20 @@ export default function Inventory() {
       />
 
       <div className="stat-grid">
-        <StatCard icon={BookOpen} label="Total titles" loading={!products.data} value={num(stats.titles)} hint="Books & stationery" />
-        <StatCard icon={Boxes} label="Units available" loading={!products.data} value={num(stats.units)} hint={`Worth ${money(stats.value, { compact: true })} at cost`} />
+        <StatCard
+          icon={BookOpen}
+          label="Total titles"
+          loading={!products.data}
+          value={num(stats.titles)}
+          hint="Books & stationery"
+        />
+        <StatCard
+          icon={Boxes}
+          label="Units available"
+          loading={!products.data}
+          value={num(stats.units)}
+          hint={`Worth ${money(stats.value, { compact: true })} at cost`}
+        />
         <StatCard
           icon={AlertTriangle}
           tone={stats.low > 0 ? 'warning' : undefined}
@@ -126,17 +153,38 @@ export default function Inventory() {
             </button>
           }
         />
-        <StatCard icon={Landmark} label="Publishers" loading={!products.data} value={num(stats.publishers)} hint="Consignment sources" />
+        <StatCard
+          icon={Landmark}
+          label="Publishers"
+          loading={!products.data}
+          value={num(stats.publishers)}
+          hint="Consignment sources"
+        />
       </div>
 
       <div className="filter-bar">
-        <SearchInput value={query} onChange={setQuery} placeholder="Search products, class levels, publishers, barcode…" className="filter-search" />
-        <select className="input select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="Search products, class levels, publishers, barcode…"
+          className="filter-search"
+        />
+        <select
+          className="input select"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          aria-label="Category"
+        >
           <option value="">All categories</option>
           <option value="book">Textbooks</option>
           <option value="stationery">Stationery</option>
         </select>
-        <select className="input select" value={levelId} onChange={(e) => setLevelId(e.target.value)} aria-label="Class level">
+        <select
+          className="input select"
+          value={levelId}
+          onChange={(e) => setLevelId(e.target.value)}
+          aria-label="Class level"
+        >
           <option value="">Class level</option>
           {(levels.data ?? []).map((l) => (
             <option key={l.level_id} value={l.level_id}>
@@ -144,7 +192,12 @@ export default function Inventory() {
             </option>
           ))}
         </select>
-        <select className="input select" value={supplierId} onChange={(e) => setSupplierId(e.target.value)} aria-label="Publisher">
+        <select
+          className="input select"
+          value={supplierId}
+          onChange={(e) => setSupplierId(e.target.value)}
+          aria-label="Publisher"
+        >
           <option value="">All publishers</option>
           {(suppliers.data ?? [])
             .slice()
@@ -155,7 +208,12 @@ export default function Inventory() {
               </option>
             ))}
         </select>
-        <select className="input select" value={stock} onChange={(e) => setStock(e.target.value)} aria-label="Stock status">
+        <select
+          className="input select"
+          value={stock}
+          onChange={(e) => setStock(e.target.value)}
+          aria-label="Stock status"
+        >
           <option value="">Stock status</option>
           <option value="in_stock">Available</option>
           <option value="attention">Needs restock</option>
@@ -165,7 +223,16 @@ export default function Inventory() {
         <Toggle checked={showHidden} onChange={setShowHidden} label="Show hidden" />
       </div>
 
-      <Card title="Product inventory" actions={hasFilters && <button type="button" className="link-btn" onClick={clearFilters}>Clear filters</button>}>
+      <Card
+        title="Product inventory"
+        actions={
+          hasFilters && (
+            <button type="button" className="link-btn" onClick={clearFilters}>
+              Clear filters
+            </button>
+          )
+        }
+      >
         {products.error && !products.data ? (
           <ErrorState error={products.error} onRetry={products.reload} />
         ) : !products.data ? (
@@ -173,7 +240,11 @@ export default function Inventory() {
         ) : filtered.length === 0 ? (
           <EmptyState
             title={all.length === 0 ? 'No products yet' : 'No matching products'}
-            message={all.length === 0 ? 'Add your first textbook or stationery item.' : 'Try a different title, class level or publisher.'}
+            message={
+              all.length === 0
+                ? 'Add your first textbook or stationery item.'
+                : 'Try a different title, class level or publisher.'
+            }
             action={
               all.length === 0 ? (
                 <Button icon={Plus} onClick={() => setDialog({ type: 'add' })}>
@@ -188,8 +259,19 @@ export default function Inventory() {
           <>
             <ul className="stock-cards">
               {pageItems.map((p) => (
-                <li key={p.product_id} className={cx('stock-card', !p.active && 'is-hidden', p.product_id === focusId && 'is-focus')}>
-                  <button type="button" className="stock-card-main" onClick={() => setDialog({ type: 'edit', product: p })}>
+                <li
+                  key={p.product_id}
+                  className={cx(
+                    'stock-card',
+                    !p.active && 'is-hidden',
+                    p.product_id === focusId && 'is-focus',
+                  )}
+                >
+                  <button
+                    type="button"
+                    className="stock-card-main"
+                    onClick={() => setDialog({ type: 'edit', product: p })}
+                  >
                     <span className="stock-card-name">{p.name}</span>
                     <span className="muted small">
                       {productDetail(p)} · {money(p.selling_price)}
@@ -197,13 +279,26 @@ export default function Inventory() {
                     <span className="muted small">{p.quantity} available</span>
                   </button>
                   <div className="stock-card-side">
-                    <StatusPill status={p.stock_status} label={p.stock_status === 'in_stock' ? 'In stock' : undefined} />
-                    <IconButton icon={SlidersHorizontal} label={`Adjust stock for ${p.name}`} onClick={() => setDialog({ type: 'adjust', product: p })} />
+                    <StatusPill
+                      status={p.stock_status}
+                      label={p.stock_status === 'in_stock' ? 'In stock' : undefined}
+                    />
+                    <IconButton
+                      icon={SlidersHorizontal}
+                      label={`Adjust stock for ${p.name}`}
+                      onClick={() => setDialog({ type: 'adjust', product: p })}
+                    />
                   </div>
                 </li>
               ))}
             </ul>
-            <Pagination page={page} pageCount={pageCount} onPage={setPage} total={filtered.length} pageSize={PAGE_SIZE} />
+            <Pagination
+              page={page}
+              pageCount={pageCount}
+              onPage={setPage}
+              total={filtered.length}
+              pageSize={PAGE_SIZE}
+            />
           </>
         ) : (
           <>
@@ -225,7 +320,13 @@ export default function Inventory() {
                 </thead>
                 <tbody>
                   {pageItems.map((p) => (
-                    <tr key={p.product_id} className={cx(!p.active && 'is-hidden', p.product_id === focusId && 'is-focus')}>
+                    <tr
+                      key={p.product_id}
+                      className={cx(
+                        !p.active && 'is-hidden',
+                        p.product_id === focusId && 'is-focus',
+                      )}
+                    >
                       <td>
                         <div className="cell-product">
                           <span className="cell-icon" aria-hidden>
@@ -252,9 +353,21 @@ export default function Inventory() {
                       </td>
                       <td className="actions-col">
                         <div className="row-actions">
-                          <IconButton icon={Pencil} label={`Edit ${p.name}`} onClick={() => setDialog({ type: 'edit', product: p })} />
-                          <IconButton icon={SlidersHorizontal} label={`Adjust stock for ${p.name}`} onClick={() => setDialog({ type: 'adjust', product: p })} />
-                          <IconButton icon={PackagePlus} label={`Receive delivery of ${p.name}`} onClick={() => setDialog({ type: 'delivery', product: p })} />
+                          <IconButton
+                            icon={Pencil}
+                            label={`Edit ${p.name}`}
+                            onClick={() => setDialog({ type: 'edit', product: p })}
+                          />
+                          <IconButton
+                            icon={SlidersHorizontal}
+                            label={`Adjust stock for ${p.name}`}
+                            onClick={() => setDialog({ type: 'adjust', product: p })}
+                          />
+                          <IconButton
+                            icon={PackagePlus}
+                            label={`Receive delivery of ${p.name}`}
+                            onClick={() => setDialog({ type: 'delivery', product: p })}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -262,7 +375,13 @@ export default function Inventory() {
                 </tbody>
               </table>
             </div>
-            <Pagination page={page} pageCount={pageCount} onPage={setPage} total={filtered.length} pageSize={PAGE_SIZE} />
+            <Pagination
+              page={page}
+              pageCount={pageCount}
+              onPage={setPage}
+              total={filtered.length}
+              pageSize={PAGE_SIZE}
+            />
           </>
         )}
       </Card>
@@ -273,7 +392,12 @@ export default function Inventory() {
         onClose={() => setDialog(null)}
         onSaved={onSaved}
       />
-      <AdjustStockDialog open={dialog?.type === 'adjust'} product={dialog?.type === 'adjust' ? dialog.product : null} onClose={() => setDialog(null)} onSaved={onSaved} />
+      <AdjustStockDialog
+        open={dialog?.type === 'adjust'}
+        product={dialog?.type === 'adjust' ? dialog.product : null}
+        onClose={() => setDialog(null)}
+        onSaved={onSaved}
+      />
       <DeliveryDialog
         open={dialog?.type === 'delivery'}
         productId={dialog?.type === 'delivery' ? dialog.product?.product_id : undefined}
