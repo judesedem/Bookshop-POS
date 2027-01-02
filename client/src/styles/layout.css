@@ -1,0 +1,633 @@
+/* Purpose: App shell: floating glass sidebar (desktop), icon rail (tablet / collapsed), glass top
+   bar + slide-in drawer + floating bottom tab bar (phone), page container and the main grids.
+
+   Blur notes: backdrop-filter is only used on the bars themselves (never on .app, .main or .page),
+   because it makes an element the containing block for position: fixed children. None of the
+   blurred bars contain fixed elements. Browsers without backdrop-filter, and people who ask for
+   reduced transparency, get solid colours instead (see the end of this file). */
+
+.app {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 12px;
+  z-index: 200;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: var(--primary-text);
+  font-weight: 600;
+}
+.skip-link:focus {
+  left: 12px;
+}
+
+/* Shared glass look for the navy bars */
+.sidebar,
+.mobile-bar,
+.drawer {
+  background-color: var(--glass-sidebar);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 30%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  color: var(--sidebar-text);
+}
+
+/* Sidebar: floats beside the page with rounded corners */
+.sidebar {
+  position: sticky;
+  top: var(--float-gap);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--sidebar-width);
+  height: calc(100vh - var(--float-gap) * 2);
+  height: calc(100dvh - var(--float-gap) * 2);
+  margin: var(--float-gap) 0 var(--float-gap) var(--float-gap);
+  padding: 18px 14px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    0 2px 4px rgba(10, 20, 40, 0.18),
+    0 18px 40px -12px rgba(10, 20, 40, 0.5);
+  transition: width 0.2s ease;
+  overflow: hidden;
+  isolation: isolate;
+}
+.sidebar.is-collapsed {
+  width: var(--sidebar-rail);
+  padding-inline: 11px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 6px 20px;
+  min-width: 0;
+}
+.brand-compact {
+  justify-content: center;
+  padding-inline: 0;
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.1));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 2px 6px rgba(4, 12, 32, 0.3);
+  color: #fff;
+}
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.brand-name {
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brand-sub {
+  font-size: 12px;
+  color: var(--sidebar-text);
+  opacity: 0.85;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  /* Room so the active pill's raised shadow is not clipped. */
+  margin: -4px -4px 0;
+  padding: 4px 4px 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--sidebar-text);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  text-align: left;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    box-shadow 0.2s,
+    transform 0.2s;
+}
+.nav-item svg {
+  flex-shrink: 0;
+  color: #fff;
+  opacity: 0.88;
+}
+.nav-item:hover {
+  background-color: var(--sidebar-hover);
+  color: #fff;
+}
+.nav-item:hover svg {
+  opacity: 1;
+}
+.nav-item:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+.nav-item.is-active {
+  color: #fff;
+  font-weight: 600;
+  background-color: var(--nav-pill-bottom);
+  background-image: linear-gradient(180deg, var(--nav-pill-top) 0%, var(--nav-pill-bottom) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.2),
+    0 2px 4px rgba(4, 12, 32, 0.3),
+    0 8px 16px -6px rgba(4, 12, 32, 0.6);
+  transform: translateY(-1px);
+}
+.nav-item.is-active svg {
+  opacity: 1;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3));
+}
+/* Sliding pill behind the active link (lib/useSlidingPill.jsx) */
+.nav > .pill-indicator {
+  border-radius: 12px;
+  background-color: var(--nav-pill-bottom);
+  background-image: linear-gradient(180deg, var(--nav-pill-top) 0%, var(--nav-pill-bottom) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.2),
+    0 2px 4px rgba(4, 12, 32, 0.3),
+    0 8px 16px -6px rgba(4, 12, 32, 0.6);
+}
+.nav.has-pill > .nav-item.is-active {
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+.nav-item:active {
+  transform: scale(0.97);
+}
+.nav.has-pill > .nav-item.is-active:active {
+  transform: scale(0.97);
+}
+.nav-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nav-badge {
+  margin-left: auto;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fff;
+  color: #173a72;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(4, 12, 32, 0.35);
+}
+
+.is-collapsed .nav-item {
+  justify-content: center;
+  padding-inline: 0;
+}
+.is-collapsed .nav-label {
+  display: none;
+}
+.is-collapsed .nav-badge {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  min-width: 18px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+
+.sidebar-footer {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sidebar-border);
+}
+.account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  min-width: 0;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  color: #fff;
+  font-weight: 700;
+}
+.account-name {
+  display: block;
+  color: #fff;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-text {
+  flex: 1;
+  min-width: 0;
+}
+.account .account-logout {
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.88);
+}
+.account .account-logout:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.account-role {
+  display: block;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.collapse-btn {
+  font-size: 13px;
+}
+
+/* Main area */
+.main {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 26px 32px 40px;
+  animation: fade-in 0.2s ease-out;
+}
+.page > * {
+  min-width: 0;
+}
+.page > .segmented {
+  align-self: flex-start;
+}
+
+.grid-2-1,
+.grid-3-2 {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+}
+.grid-2-1 {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+.grid-3-2 {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.stack {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
+}
+.sticky-card {
+  position: sticky;
+  top: 20px;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+
+/* Phone top bar: menu button on the left, on the same side the menu slides in from */
+.mobile-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 8px;
+  padding-top: calc(8px + var(--safe-top));
+  color: #fff;
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 18px -8px rgba(10, 20, 40, 0.55);
+}
+.mobile-bar .brand {
+  flex: 1;
+  padding: 0;
+}
+.drawer .brand {
+  padding: 0;
+}
+.mobile-bar .icon-btn,
+.drawer .icon-btn {
+  width: 44px;
+  height: 44px;
+  color: #fff;
+}
+.mobile-bar .icon-btn:hover,
+.drawer .icon-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.mobile-bar .icon-btn:focus-visible,
+.drawer .icon-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+.menu-btn[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.14);
+}
+.mobile-account {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  text-decoration: none;
+}
+.mobile-account .avatar {
+  width: 36px;
+  height: 36px;
+}
+.mobile-account:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* Drawer (phone menu) */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: var(--overlay);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s;
+}
+.drawer-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+.drawer {
+  position: fixed;
+  top: calc(var(--float-gap) + var(--safe-top));
+  bottom: calc(var(--float-gap) + var(--safe-bottom));
+  left: var(--float-gap);
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(300px, calc(100vw - 64px));
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 24px 48px -12px rgba(0, 0, 0, 0.55);
+  transform: translateX(calc(-100% - var(--float-gap) - 24px));
+  visibility: hidden;
+  transition:
+    transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s linear 0.26s;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+.drawer.is-open {
+  transform: none;
+  visibility: visible;
+  transition:
+    transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s;
+}
+.drawer.is-dragging {
+  transition: none;
+}
+.drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.drawer-head .brand {
+  flex: 1;
+}
+.drawer .nav {
+  flex: 1;
+}
+.drawer-hint {
+  color: var(--sidebar-text);
+  font-size: 11.5px;
+  opacity: 0.75;
+  text-align: center;
+}
+
+/* Floating bottom tab bar (phone) */
+.bottom-nav {
+  position: fixed;
+  left: var(--float-gap);
+  right: var(--float-gap);
+  bottom: calc(var(--float-gap) + var(--safe-bottom));
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  max-width: 520px;
+  height: var(--bottom-nav);
+  margin-inline: auto;
+  padding: 6px;
+  border: 1px solid var(--glass-border);
+  border-radius: 24px;
+  background-color: var(--glass-surface);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0));
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-shadow);
+  isolation: isolate;
+}
+.bottom-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  border-radius: 18px;
+  color: var(--tab-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    box-shadow 0.2s,
+    transform 0.2s;
+}
+.bottom-item:active {
+  transform: scale(0.96);
+}
+.bottom-item:focus-visible {
+  outline: 2px solid var(--primary-hover);
+  outline-offset: -2px;
+}
+.bottom-item.is-active {
+  color: #fff;
+  font-weight: 700;
+  background-color: var(--tab-pill-bottom);
+  background-image: linear-gradient(180deg, var(--tab-pill-top) 0%, var(--tab-pill-bottom) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.2),
+    0 2px 4px rgba(10, 20, 40, 0.22),
+    0 8px 16px -6px rgba(10, 20, 40, 0.55);
+  transform: translateY(-1px);
+}
+.bottom-nav > .pill-indicator {
+  border-radius: 18px;
+  background-color: var(--tab-pill-bottom);
+  background-image: linear-gradient(180deg, var(--tab-pill-top) 0%, var(--tab-pill-bottom) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.2),
+    0 2px 4px rgba(10, 20, 40, 0.22),
+    0 8px 16px -6px rgba(10, 20, 40, 0.55);
+}
+.bottom-nav.has-pill > .bottom-item.is-active {
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+.bottom-nav.has-pill > .bottom-item.is-active:active {
+  transform: scale(0.96);
+}
+.bottom-item.is-active svg {
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3));
+}
+.bottom-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 24px;
+}
+.nav-dot {
+  position: absolute;
+  top: -6px;
+  left: 12px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+html[data-theme='dark'] .nav-dot {
+  background: #d9473b;
+}
+
+.app.is-phone {
+  display: block;
+}
+.app.is-phone .main {
+  padding-bottom: calc(var(--bottom-nav-space) + 8px);
+}
+
+/* Solid fallbacks: no backdrop-filter support, or reduced transparency requested */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sidebar,
+  .mobile-bar,
+  .drawer {
+    background-color: var(--sidebar);
+  }
+  .bottom-nav {
+    background-color: var(--surface);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .sidebar,
+  .mobile-bar,
+  .drawer {
+    background-color: var(--sidebar);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .bottom-nav {
+    background-color: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Responsive */
+@media (max-width: 1100px) {
+  .page {
+    padding: 22px 22px 36px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .grid-2-1,
+  .grid-3-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sticky-card {
+    position: static;
+    max-height: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .page {
+    gap: 16px;
+    padding: 16px 14px 24px;
+  }
+  .grid-2-1,
+  .grid-3-2,
+  .stack {
+    gap: 16px;
+  }
+}
